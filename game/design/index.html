@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>色彩坠落 · 设计稿 V2</title>
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/game.css">
+  <link rel="stylesheet" href="../css/design.css">
+</head>
+<body class="studio">
+  <header class="top">
+    <p class="eyebrow">COLOR DROP · DESIGN V2</p>
+    <h1>色彩坠落 · 开发设计稿</h1>
+    <p>基准 375 × 812。画面全部由可玩版的渲染器和组件实时生成：游戏区用 <code>js/render.js</code>，HUD、托盘和结算卡用 <code>css/game.css</code> 与 <code>js/ui.js</code> 的同一套标记。改了游戏，这里跟着变。</p>
+    <nav class="jump">
+      <a href="#screens">静态屏</a><a href="#boards">交互分镜</a><a href="#spec">组件与色板</a>
+    </nav>
+  </header>
+
+  <h2 class="part" id="screens">静态屏</h2>
+  <main class="gallery" id="gallery"></main>
+
+  <h2 class="part" id="boards">交互分镜</h2>
+  <p class="part-note">每组从左到右是时间顺序。帧下方标出起始时刻、时长、缓动和位移。缓动名称对应 <code>css/tokens.css</code> 的 <code>--spring</code>（cubic-bezier(.2,.9,.3,1.3)）和 <code>--accel</code>（cubic-bezier(.5,0,.75,0)）。</p>
+  <section class="boards" id="storyboards"></section>
+
+  <section class="spec" id="spec">
+    <h2>组件与色板</h2>
+    <h3>颜色与形状</h3>
+    <p class="wide-note">每个颜色都带形状，色弱玩家不用只靠色相分辨。原色不限量；间色要调，每槽最多 4 次。黑色用 #2B2B35 加一道浅描边，不使用纯黑。橙色已删除。</p>
+    <div class="token-row" id="colorTokens"></div>
+    <h3>配方</h3>
+    <div class="recipe-row">
+      <div class="recipe-card"><span class="dot" style="--c:#FFC233"></span>+<span class="dot" style="--c:#3D8BFF"></span>=<span class="dot" style="--c:#3ED07A"></span><b>×2</b><small>第 2 关起</small></div>
+      <div class="recipe-card"><span class="dot" style="--c:#FF4D5E"></span>+<span class="dot" style="--c:#3D8BFF"></span>=<span class="dot" style="--c:#A15BFF"></span><b>×2</b><small>第 3 关起</small></div>
+      <div class="recipe-card"><span class="dot" style="--c:#3ED07A"></span>+<span class="dot" style="--c:#FF4D5E"></span>=<span class="dot" style="--c:#2B2B35"></span><b>×1</b><small>第 5 关起，或 紫 + 黄</small></div>
+    </div>
+    <h3>颜料槽状态（直径 ≤ 50，flex 等分）</h3>
+    <div class="state-row" id="swatchStates"></div>
+    <h3>画板格状态（≤ 50 方形，圆角 12）</h3>
+    <div class="state-row" id="cellStates"></div>
+    <h3>HUD 与道具</h3>
+    <div class="state-row" id="hudStates"></div>
+    <h3>尺寸</h3>
+    <table class="dims">
+      <tr><th>区域</th><th>高度</th><th>说明</th></tr>
+      <tr><td>HUD</td><td>48</td><td>头像 32 + 关卡、3 颗心 18、进度数字 18px 加 7px 进度条、暂停 34</td></tr>
+      <tr><td>游戏区</td><td>约 616</td><td>左右外边距 6，圆角 22。色带格 56，间距 6。死亡带 26，越过 12px 才算越线</td></tr>
+      <tr><td>间隙</td><td>8</td><td>冷色游戏区和暖色托盘之间</td></tr>
+      <tr><td>托盘</td><td>130</td><td>两行，每行 56，行距 4。第一行：冻结 40 + 画板 + 清空 40。第二行：原色 | 间色 | 万能色</td></tr>
+    </table>
+    <h3>字号与圆角</h3>
+    <p class="wide-note">字号：34 标题 / 26 击落称号 / 24 飞分 / 18 进度数字 / 16 按钮 / 14 正文 / 13 提示 / 10 角标。圆角：12 格子、14 道具、22 面板、24 结算卡、30 机身。</p>
+  </section>
+
+  <script type="module" src="design.js"></script>
+</body>
+</html>
