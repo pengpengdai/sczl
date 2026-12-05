@@ -22,16 +22,16 @@ export const RECIPES = {
 const SIX = ["red", "yellow", "blue", "green", "purple", "black"];
 
 const TABLE = {
-  1: { target: 10, library: ["red", "yellow", "blue"], speed: 18, interval: 5, items: { rainbow: 0, freeze: 0 } },
-  2: { target: 20, library: ["red", "yellow", "blue", "green"], speed: 20, interval: 5, items: { rainbow: 2, freeze: 0 } },
-  3: { target: 30, library: ["red", "yellow", "blue", "green", "purple"], speed: 24, interval: 4.5, items: { rainbow: 3, freeze: 2 } },
-  4: { target: 40, library: ["red", "yellow", "blue", "green", "purple"], speed: 28, interval: 4, items: { rainbow: 3, freeze: 2 } },
-  5: { target: 50, library: SIX, speed: 32, interval: 3.5, items: { rainbow: 3, freeze: 2 } },
-  6: { target: 60, library: SIX, speed: 34, interval: 3.4, items: { rainbow: 4, freeze: 2 } },
-  7: { target: 70, library: SIX, speed: 37, interval: 3.2, items: { rainbow: 4, freeze: 2 } },
-  8: { target: 80, library: SIX, speed: 40, interval: 3, items: { rainbow: 4, freeze: 2 } },
-  9: { target: 90, library: SIX, speed: 43, interval: 2.9, items: { rainbow: 4, freeze: 2 } },
-  10: { target: 100, library: SIX, speed: 45, interval: 2.8, items: { rainbow: 4, freeze: 2 } },
+  1: { target: 10, library: ["red", "yellow", "blue"], speed: 13, interval: 5, items: { rainbow: 0, freeze: 0 } },
+  2: { target: 20, library: ["red", "yellow", "blue", "green"], speed: 14, interval: 5, items: { rainbow: 2, freeze: 0 } },
+  3: { target: 30, library: ["red", "yellow", "blue", "green", "purple"], speed: 17, interval: 4.5, items: { rainbow: 3, freeze: 2 } },
+  4: { target: 40, library: ["red", "yellow", "blue", "green", "purple"], speed: 20, interval: 4, items: { rainbow: 3, freeze: 2 } },
+  5: { target: 50, library: SIX, speed: 22, interval: 3.5, items: { rainbow: 3, freeze: 2 } },
+  6: { target: 60, library: SIX, speed: 24, interval: 3.4, items: { rainbow: 4, freeze: 2 } },
+  7: { target: 70, library: SIX, speed: 26, interval: 3.2, items: { rainbow: 4, freeze: 2 } },
+  8: { target: 80, library: SIX, speed: 28, interval: 3, items: { rainbow: 4, freeze: 2 } },
+  9: { target: 90, library: SIX, speed: 30, interval: 2.9, items: { rainbow: 4, freeze: 2 } },
+  10: { target: 100, library: SIX, speed: 32, interval: 2.8, items: { rainbow: 4, freeze: 2 } },
 };
 
 const round2 = (n) => Math.round(n * 100) / 100;
@@ -149,7 +149,7 @@ export function getLevel(n) {
     row = {
       target: 100 + 15 * step,
       library: SIX,
-      speed: round2(Math.min(52, 45 + 1.5 * step)),
+      speed: round2(Math.min(36, 32 + step)),
       interval: round2(Math.max(2.2, 2.8 - 0.06 * step)),
       items: { rainbow: 4, freeze: 2 },
     };

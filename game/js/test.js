@@ -55,15 +55,15 @@ export function runTests() {
 
   test("level table keeps targets and speeds, drops refresh and bomb", () => {
     const one = getLevel(1);
-    assert(one.target === 10 && one.speed === 18 && one.interval === 5 && one.lives === 3);
+    assert(one.target === 10 && one.speed === 13 && one.interval === 5 && one.lives === 3);
     assert(one.library.join() === "red,yellow,blue");
     assert(!("refresh" in one.items) && !("bomb" in one.items));
     const five = getLevel(5);
     assert(five.library.includes("black") && five.items.freeze === 2);
     const ten = getLevel(10);
-    assert(ten.target === 100 && ten.speed === 45 && ten.interval === 2.8);
+    assert(ten.target === 100 && ten.speed === 32 && ten.interval === 2.8);
     const twenty = getLevel(20);
-    assert(twenty.target === 250 && twenty.speed === 52 && twenty.interval === 2.2);
+    assert(twenty.target === 250 && twenty.speed === 36 && twenty.interval === 2.2);
     for (let n = 1; n <= 12; n += 1) assert(!getLevel(n).library.includes("orange"));
   });
 
