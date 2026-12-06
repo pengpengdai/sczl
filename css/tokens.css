@@ -1,0 +1,35 @@
+:root {
+  --bg: #07070b;
+  --ink: #f5f5f7;
+  --muted: #8b8b9a;
+  --line: #2e2e3c;
+  --panel: #1a1a24;
+  --accent: #ff8a2b;
+  --danger: #ff3b4e;
+  --ok: #3ed07a;
+  --gold: #ffc233;
+  --game-0: #121a2e;
+  --game-1: #0a0f1b;
+  --tray-0: #2a1f18;
+  --tray-1: #17110d;
+  --red: #ff4d5e;
+  --yellow: #ffc233;
+  --blue: #3d8bff;
+  --green: #3ed07a;
+  --purple: #a15bff;
+  --black: #2b2b35;
+  --hud: 48px;
+  --gap: 8px;
+  --row: 56px;
+  --tray: 176px;
+  --skills: 44px;
+  --cell-max: 58px;
+  --swatch-max: 50px;
+  --tool: 40px;
+  --radius-cell: 12px;
+  --radius-panel: 22px;
+  --radius-device: 30px;
+  --spring: cubic-bezier(.2, .9, .3, 1.3);
+  --accel: cubic-bezier(.5, 0, .75, 0);
+  font-family: "PingFang SC", "Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei", sans-serif;
+}

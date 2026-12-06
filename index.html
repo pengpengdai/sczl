@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>色彩坠落</title>
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/game.css">
+</head>
+<body class="play">
+  <div id="ghost" class="ghost" hidden><i class="shape"></i></div>
+  <div id="fit">
+    <div id="app">
+      <header class="hud">
+        <div class="who">
+          <img class="avatar" id="avatar" src="assets/avatar-idle.jpg" alt="">
+          <b class="level" id="levelPill">第 1 关</b>
+        </div>
+        <div class="hearts" id="hearts">
+          <img src="assets/heart.svg" alt=""><img src="assets/heart.svg" alt=""><img src="assets/heart.svg" alt="">
+        </div>
+        <div class="progress-box" id="progressBox">
+          <div class="progress-num"><b id="done">0</b><span id="goal">/5</span></div>
+          <div class="track"><i id="fill"></i></div>
+        </div>
+        <button class="icon-btn" id="pauseBtn" type="button" aria-label="暂停">
+          <img src="assets/icon-pause.svg" alt="">
+        </button>
+      </header>
+      <div class="stage" id="stage">
+        <canvas id="view"></canvas>
+        <div id="vignette" class="vignette"></div>
+        <div id="hurt" class="hurt"></div>
+        <div id="ice" class="ice" hidden></div>
+        <div id="bolt" class="bolt" hidden></div>
+        <div id="slowfx" class="slowfx" hidden></div>
+        <div id="banner" class="banner" hidden></div>
+        <div id="toast" class="toast" hidden></div>
+      </div>
+      <section class="tray story-tray" id="tray">
+        <div class="row skills-row" id="skills">
+          <button class="tool" type="button" data-act="lightning" aria-label="闪电"><img src="assets/icon-lightning.svg" alt=""><em>0</em></button>
+          <button class="tool" type="button" data-act="magnet" aria-label="磁力"><img src="assets/icon-magnet.svg" alt=""><em>0</em></button>
+          <button class="tool" type="button" data-act="slow" aria-label="慢动作"><img src="assets/icon-slow.svg" alt=""><em>0</em></button>
+          <button class="tool" type="button" data-act="expand" aria-label="扩容瓶"><img src="assets/icon-expand.svg" alt=""><em>0</em></button>
+          <button class="tool" type="button" data-act="heart" aria-label="续命糖"><img src="assets/icon-heart-item.svg" alt=""><em>0</em></button>
+          <button class="tool" type="button" data-act="rewind" aria-label="时光推"><img src="assets/icon-rewind.svg" alt=""><em>0</em></button>
+          <button class="tool" type="button" data-act="blast" aria-label="定点爆破"><img src="assets/icon-blast.svg" alt=""><em>0</em></button>
+          <button class="tool" type="button" data-act="mixer" aria-label="调色壶"><img src="assets/icon-mixer.svg" alt=""><em>0</em></button>
+          <button class="tool" type="button" data-act="tide" aria-label="单色潮"><img src="assets/icon-tide.svg" alt=""><em>0</em></button>
+        </div>
+        <div class="row board-row">
+          <button class="tool gone" type="button" data-act="freeze" aria-label="冻结">
+            <img src="assets/icon-freeze.svg" alt=""><em>0</em>
+          </button>
+          <div class="board" id="board">
+            <button class="cell" type="button" data-cell="0" aria-label="格子 1"><i class="shape"></i></button>
+            <button class="cell" type="button" data-cell="1" aria-label="格子 2"><i class="shape"></i></button>
+            <button class="cell" type="button" data-cell="2" aria-label="格子 3"><i class="shape"></i></button>
+            <button class="cell" type="button" data-cell="3" aria-label="格子 4"><i class="shape"></i></button>
+            <button class="cell" type="button" data-cell="4" aria-label="格子 5"><i class="shape"></i></button>
+          </div>
+          <button class="tool" type="button" data-act="clear" aria-label="清空">
+            <img src="assets/icon-clear.svg" alt="">
+          </button>
+        </div>
+        <div class="row paint-row" id="palette"></div>
+      </section>
+      <section class="tray versus-tray" id="versusTray" hidden>
+        <div class="versus-lane-hint">
+          <span class="out-hint">左 · 我丢出（上抛）</span>
+          <span class="in-hint">右 · 对方砸来（下落）</span>
+        </div>
+        <div class="versus-play" data-side="in">
+          <div class="row board-row">
+            <div class="board versus-board">
+              <button class="cell" type="button" data-cell="0" data-side="in" aria-label="格 1"><i class="shape"></i></button>
+              <button class="cell" type="button" data-cell="1" data-side="in" aria-label="格 2"><i class="shape"></i></button>
+            </div>
+            <button class="tool" type="button" data-act="clear" data-side="in" aria-label="清空">
+              <img src="assets/icon-clear.svg" alt="">
+            </button>
+          </div>
+          <div class="row paint-row versus-palette" id="paletteVersus" data-side="in"></div>
+        </div>
+      </section>
+      <div id="fx" class="fx-layer"></div>
+      <div id="hand" class="hand" hidden></div>
+      <div id="overlay" class="overlay" hidden></div>
+    </div>
+  </div>
+  <div id="tests" hidden></div>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
