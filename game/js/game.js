@@ -16,8 +16,7 @@ import {
   scoreFor,
   starCount,
 } from "./levels.js";
-
-const SKILL_KEYS = ["lightning", "magnet", "slow", "flip"];
+import { DAILY_GIFT, ITEM_KEYS, ITEMS, canAfford, maxUsesPerRound } from "./shop.js";
 
 const EVENTS = {
   lucky: { title: "幸运色", sub: "含这个颜色的色带，进度 +2" },
@@ -42,9 +41,11 @@ export class Game {
     this.meta.best ||= {};
     this.meta.hints ||= {};
     this.meta.dailyDone ||= {};
-    for (const key of SKILL_KEYS) this.meta[key] ||= 0;
+    for (const key of ITEM_KEYS) this.meta[key] ||= 0;
     if (!this.meta.level) this.meta.level = 1;
-    this.skillUsed = { lightning: false, magnet: false, slow: false, flip: false };
+    this.skillUsed = Object.fromEntries(ITEM_KEYS.map((key) => [key, 0]));
+    this.shopToast = "";
+    this.shopFlash = null;
     this.boltFlash = 0;
     this.mode = "story";
     this.frenzyLeft = 0;
@@ -130,7 +131,7 @@ export class Game {
     this.items = { ...config.items };
     this.lives = config.lives;
     this.freezeLeft = 0;
-    this.skillUsed = { lightning: false, magnet: false, slow: false, flip: false };
+    this.skillUsed = Object.fromEntries(ITEM_KEYS.map((key) => [key, 0]));
     this.boltFlash = 0;
     this.frenzyLeft = 0;
     this.slowMoLeft = 0;
@@ -195,7 +196,7 @@ export class Game {
     if (this.level === 1 && !hints.l1) this.toast("点颜色，按色带顺序填满 5 格", 3);
     else if (!hints.skills) {
       hints.skills = true;
-      this.toast("上方技能：闪电清场 · 磁力填色 · 慢放 · 翻面", 3.4);
+      this.toast("上方可滑动使用道具，每关每种只用一次", 3.4);
       this.onMeta(this.meta);
     }
     if (this.level === 2 && !hints.mix) {
@@ -243,6 +244,8 @@ export class Game {
     this.levelFocus = null;
     this.banner = null;
     this.toastMsg = "";
+    this.shopToast = "";
+    this.shopFlash = null;
     this.hover = null;
     this.bars = [];
     this.board = blankBoard();
@@ -258,10 +261,37 @@ export class Game {
     this.levelFocus = null;
     this.banner = null;
     this.toastMsg = "";
+    this.shopToast = "";
+    this.shopFlash = null;
     this.hover = null;
     this.bars = [];
     this.board = blankBoard();
     this.lock = null;
+  }
+
+  openShop() {
+    this.phase = "shop";
+    this.mode = "story";
+    this.levelFocus = null;
+    this.banner = null;
+    this.toastMsg = "";
+    this.shopToast = "";
+    this.shopFlash = null;
+    this.hover = null;
+    this.bars = [];
+    this.board = blankBoard();
+    this.lock = null;
+    this.claimDailySkills();
+  }
+
+  clearShopFlash() {
+    this.shopFlash = null;
+    this.shopToast = "";
+  }
+
+  showShopFlash({ kind = "ok", title, sub = "", icon = "coin.svg", key = "" }) {
+    this.shopFlash = { kind, title, sub, icon, key };
+    this.shopToast = title;
   }
 
   unlockedLevel() {
@@ -303,7 +333,7 @@ export class Game {
     const today = this.todayKey();
     if (this.meta.skillDay === today) return false;
     this.meta.skillDay = today;
-    for (const key of SKILL_KEYS) {
+    for (const key of DAILY_GIFT) {
       this.meta[key] = (this.meta[key] || 0) + 1;
     }
     this.onMeta(this.meta);
@@ -311,25 +341,85 @@ export class Game {
   }
 
   grantSkill(key, count = 1) {
-    if (!SKILL_KEYS.includes(key)) return 0;
+    if (!ITEM_KEYS.includes(key)) return 0;
     this.meta[key] = Math.max(0, (this.meta[key] || 0) + count);
     this.onMeta(this.meta);
     return this.meta[key];
   }
 
-  watchAdForSkill(key = "lightning") {
+  buyItem(key) {
+    const item = ITEMS[key];
+    if (!item) return this.fail("未知道具");
+    if (!canAfford(this.meta, key)) {
+      this.showShopFlash({
+        kind: "err",
+        title: "金币不够啦",
+        sub: `购买 ${item.name} 还需要 ${Math.max(0, item.price - (this.meta.coins || 0))} 金币`,
+        icon: "coin.svg",
+        key,
+      });
+      return { ok: false, reason: "金币不够啦" };
+    }
+    this.meta.coins -= item.price;
+    this.meta[key] = (this.meta[key] || 0) + 1;
+    this.onMeta(this.meta);
+    this.showShopFlash({
+      kind: "ok",
+      title: "购买成功",
+      sub: `${item.name} ×1 已入背包，当前库存 ${this.meta[key]}`,
+      icon: item.icon,
+      key,
+    });
+    this.emit("shop-buy", { key, via: "coins" });
+    return { ok: true, key, stock: this.meta[key] };
+  }
+
+  watchAdForItem(key) {
+    const item = ITEMS[key];
+    if (!item) return this.fail("未知道具");
     // TODO: wire rewarded ad SDK, then call grantSkill(key, 1) on success.
-    this.toast("看广告再得技能 · 即将开放", 2.2);
+    this.showShopFlash({
+      kind: "ad",
+      title: "广告即将开放",
+      sub: `看完广告可免费领取 ${item.name}`,
+      icon: item.icon,
+      key,
+    });
     return { ok: false, pendingAd: true, skill: key };
   }
 
+  mixCap() {
+    return MIX_CAP + Math.min(3, this.skillUsed.expand || 0);
+  }
+
   spendSkill(key) {
-    if (this.skillUsed[key]) return this.fail("本局已用过这个技能");
-    if ((this.meta[key] || 0) <= 0) return this.watchAdForSkill(key);
+    if (!ITEM_KEYS.includes(key)) return this.fail("", true);
+    const used = this.skillUsed[key] || 0;
+    const limit = maxUsesPerRound(key);
+    if (used >= limit) {
+      return this.fail(limit > 1 ? `本关${ITEMS[key].name}已达上限` : `本关已用过${ITEMS[key].name}`);
+    }
+    if ((this.meta[key] || 0) <= 0) return this.fail("道具不足，去道具店购买");
     this.meta[key] -= 1;
-    this.skillUsed[key] = true;
+    this.skillUsed[key] = used + 1;
     this.onMeta(this.meta);
     return { ok: true };
+  }
+
+  nearestBar() {
+    if (!this.bars.length) return null;
+    return this.bars.reduce((a, b) => (a.y > b.y ? a : b));
+  }
+
+  afterClearProgress() {
+    this.maybeEvent();
+    if (this.progress >= this.config.target && this.phase === "playing") {
+      this.residual = this.bars.length;
+      if (this.residual) this.emit("chain", { bars: this.bars.map(snapshot) });
+      this.bars = [];
+      this.phase = "burst";
+      this.burstT = 0.85 + this.residual * 0.1;
+    }
   }
 
   spawnInterval() {
@@ -460,7 +550,7 @@ export class Game {
       return;
     }
     const slot = this.palette.find((item) => item.id === cell.color);
-    if (slot && !slot.primary) slot.count = Math.min(MIX_CAP, slot.count + 1);
+    if (slot && !slot.primary) slot.count = Math.min(this.mixCap(), slot.count + 1);
   }
 
   retrieve(index) {
@@ -511,7 +601,9 @@ export class Game {
     const verdict = canMix(left.id, right.id, this.config.library);
     if (!verdict.ok) return verdict;
     const target = this.palette.findIndex((slot) => slot.id === verdict.result);
-    if (this.palette[target].count >= MIX_CAP) return { ok: false, result: verdict.result, reason: `${COLORS[verdict.result].name}色已经满了` };
+    if (this.palette[target].count >= this.mixCap()) {
+      return { ok: false, result: verdict.result, reason: `${COLORS[verdict.result].name}色已经满了` };
+    }
     return { ...verdict, target };
   }
 
@@ -529,7 +621,7 @@ export class Game {
     }
     const target = this.palette[verdict.target];
     const before = target.count;
-    target.count = Math.min(MIX_CAP, target.count + verdict.gain);
+    target.count = Math.min(this.mixCap(), target.count + verdict.gain);
     this.mixedOnce = true;
     this.emit("mix", { from, to, slot: verdict.target, result: verdict.result, gain: target.count - before });
     this.relock();
@@ -630,7 +722,11 @@ export class Game {
     if (action === "lightning") return this.useLightning();
     if (action === "magnet") return this.useMagnet();
     if (action === "slow") return this.useSlow();
-    if (action === "flip") return this.useFlip();
+    if (action === "expand") return this.useExpand();
+    if (action === "heart") return this.useHeart();
+    if (action === "rewind") return this.useRewind();
+    if (action === "blast") return this.useBlast();
+    if (action === "mixer") return this.useMixer();
     if (action === "clear") return this.clearBoard();
     return this.fail("", true);
   }
@@ -660,12 +756,7 @@ export class Game {
     this.slowT = Math.max(this.slowT, 0.2);
     this.relock();
     this.emit("lightning", { bars });
-    this.maybeEvent();
-    if (this.progress >= this.config.target && this.phase === "playing") {
-      this.residual = 0;
-      this.phase = "burst";
-      this.burstT = 0.85;
-    }
+    this.afterClearProgress();
     return { ok: true, cleared: bars.length };
   }
 
@@ -700,7 +791,7 @@ export class Game {
     const result = this.tryPlace(index, cell, cell.rainbow ? -1 : slotIndex);
     if (!result.ok) {
       this.meta.magnet += 1;
-      this.skillUsed.magnet = false;
+      this.skillUsed.magnet = Math.max(0, (this.skillUsed.magnet || 1) - 1);
       this.onMeta(this.meta);
       return result;
     }
@@ -719,17 +810,79 @@ export class Game {
     return { ok: true };
   }
 
-  useFlip() {
+  useExpand() {
+    if (this.phase !== "playing") return this.fail("", true);
+    if ((this.skillUsed.expand || 0) >= 3) return this.fail("本关扩容已达上限");
+    const spent = this.spendSkill("expand");
+    if (!spent.ok) return spent;
+    const cap = this.mixCap();
+    this.emit("expand", { cap, boost: this.skillUsed.expand });
+    this.toast(`间色上限提升到 ${cap}`, 1.8);
+    this.banner = { id: "expand", title: "扩容瓶", sub: `间色上限 ${cap}（还可提升 ${3 - this.skillUsed.expand} 次）`, t: 1.8 };
+    return { ok: true, cap };
+  }
+
+  useHeart() {
+    if (this.phase !== "playing") return this.fail("", true);
+    if (this.lives >= 3) return this.fail("心已经满了");
+    const spent = this.spendSkill("heart");
+    if (!spent.ok) return spent;
+    this.lives = Math.min(3, this.lives + 1);
+    this.cheerT = 0.8;
+    this.emit("heart");
+    this.toast("续命成功 +1♥", 1.6);
+    return { ok: true };
+  }
+
+  useRewind() {
     if (this.phase !== "playing") return this.fail("", true);
     if (!this.bars.length) return this.fail("场上没有色带");
-    const spent = this.spendSkill("flip");
+    const spent = this.spendSkill("rewind");
     if (!spent.ok) return spent;
-    const nearest = this.bars.reduce((a, b) => (a.y > b.y ? a : b));
-    nearest.colors = nearest.colors.slice().reverse();
-    this.relock();
-    this.emit("flip", { bar: snapshot(nearest) });
-    this.toast("最危险的色带翻面了", 1.6);
+    const lift = Math.max(100, this.layout.cell * 2.2);
+    for (const bar of this.bars) {
+      if (bar.hold) continue;
+      bar.y = Math.max(-8, bar.y - lift);
+    }
+    this.emit("rewind", { lift });
+    this.banner = { id: "rewind", title: "时光推", sub: "色带被往上推开了", t: 1.6 };
     return { ok: true };
+  }
+
+  useBlast() {
+    if (this.phase !== "playing") return this.fail("", true);
+    const nearest = this.nearestBar();
+    if (!nearest) return this.fail("场上没有色带");
+    const spent = this.spendSkill("blast");
+    if (!spent.ok) return spent;
+    const bar = snapshot(nearest);
+    this.bars = this.bars.filter((item) => item !== nearest);
+    this.progress = Math.min(this.config.target, this.progress + 1);
+    this.score += 100;
+    this.combo = Math.max(1, this.combo);
+    this.cheerT = 0.8;
+    this.relock();
+    this.emit("blast", { bar });
+    this.afterClearProgress();
+    return { ok: true };
+  }
+
+  useMixer() {
+    if (this.phase !== "playing") return this.fail("", true);
+    const mixed = this.palette.filter((slot) => !slot.primary);
+    if (!mixed.length) return this.fail("本关没有间色可补");
+    const spent = this.spendSkill("mixer");
+    if (!spent.ok) return spent;
+    let gained = 0;
+    const cap = this.mixCap();
+    for (const slot of mixed) {
+      const before = slot.count;
+      slot.count = Math.min(cap, slot.count + 2);
+      gained += slot.count - before;
+    }
+    this.emit("mixer", { gained });
+    this.toast(gained ? `调色壶补给 +${gained}` : "间色已经满了", 1.8);
+    return { ok: true, gained };
   }
 
   finishClear() {

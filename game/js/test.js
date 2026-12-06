@@ -261,32 +261,64 @@ export function runTests() {
   test("lightning clears every bar once per round and spends stock", () => {
     const game = playing(2);
     game.meta.lightning = 2;
-    game.skillUsed.lightning = false;
+    game.skillUsed.lightning = 0;
     withBar(game, ["red", "yellow", "blue", "red", "yellow"], 80);
     withBar(game, ["blue", "yellow", "red", "blue", "yellow"], 180);
     game.spawnAcc = -99;
     const result = game.useLightning();
     assert(result.ok && result.cleared === 2);
     assert(game.bars.length === 0 && game.progress === 2 && game.meta.lightning === 1);
-    assert(game.skillUsed.lightning);
+    assert(game.skillUsed.lightning === 1);
     assert(!game.useLightning().ok);
     game.meta.lightning = 0;
-    game.skillUsed.lightning = false;
+    game.skillUsed.lightning = 0;
     withBar(game, ["red", "yellow", "blue", "red", "yellow"], 90);
-    const ad = game.useLightning();
+    const empty = game.useLightning();
+    assert(!empty.ok && /道具不足/.test(empty.reason || ""));
+  });
+
+  test("shop buys with coins and new items work once per level", () => {
+    const game = playing(3);
+    game.meta.coins = 200;
+    game.meta.heart = 0;
+    game.meta.blast = 1;
+    game.meta.rewind = 1;
+    game.meta.mixer = 1;
+    game.skillUsed.heart = 0;
+    game.skillUsed.blast = 0;
+    game.skillUsed.rewind = 0;
+    game.skillUsed.mixer = 0;
+    game.lives = 1;
+    assert(game.buyItem("heart").ok && game.meta.heart === 1 && game.meta.coins === 100);
+    assert(game.useHeart().ok && game.lives === 2 && game.meta.heart === 0);
+    assert(!game.useHeart().ok);
+    const bar = withBar(game, ["red", "yellow", "blue", "red", "yellow"], 200);
+    const y = bar.y;
+    assert(game.useRewind().ok && bar.y < y);
+    withBar(game, ["blue", "yellow", "red", "blue", "yellow"], 300);
+    assert(game.useBlast().ok && game.progress === 1);
+    const green = game.palette.find((slot) => slot.id === "green");
+    const before = green.count;
+    assert(game.useMixer().ok && green.count === Math.min(4, before + 2));
+    const ad = game.watchAdForItem("lightning");
     assert(!ad.ok && ad.pendingAd);
   });
 
-  test("magnet fills the next correct color, flip reverses the nearest bar", () => {
+  test("magnet fills the next correct color, expand raises mix cap thrice", () => {
     const game = playing(2);
     game.meta.magnet = 1;
-    game.meta.flip = 1;
-    game.skillUsed.magnet = false;
-    game.skillUsed.flip = false;
-    const bar = withBar(game, ["red", "yellow", "blue", "red", "yellow"], 160);
+    game.meta.expand = 4;
+    game.skillUsed.magnet = 0;
+    game.skillUsed.expand = 0;
+    withBar(game, ["red", "yellow", "blue", "red", "yellow"], 160);
     game.spawnAcc = -99;
     assert(game.useMagnet().ok && game.board[0].color === "red");
-    assert(game.useFlip().ok && bar.colors[0] === "yellow" && bar.colors[4] === "red");
+    assert(game.mixCap() === 4);
+    assert(game.useExpand().ok && game.mixCap() === 5);
+    assert(game.useExpand().ok && game.mixCap() === 6);
+    assert(game.useExpand().ok && game.mixCap() === 7);
+    assert(!game.useExpand().ok);
+    assert(game.meta.expand === 1);
   });
 
   test("combo three starts frenzy scoring, and stars need combo", () => {

@@ -334,12 +334,6 @@ export function createFx(game, audio) {
     vibrate([18, 24, 40]);
   }
 
-  function onFlip(event) {
-    const { barX, barW, cell } = game.layout;
-    state.rings.push({ x: barX + barW / 2, y: event.bar.y + cell / 2, r: 12, grow: 220, life: 0.35, max: 0.35, color: "161,91,255" });
-    audio.play("flip");
-    vibrate(18);
-  }
 
   function handle(event) {
     if (event.type === "level") {
@@ -366,9 +360,15 @@ export function createFx(game, audio) {
     if (event.type === "bounce") onBounce(event);
     if (event.type === "erase") onErase(event);
     if (event.type === "lightning") onLightning(event);
-    if (event.type === "flip") onFlip(event);
     if (event.type === "magnet") audio.play("magnet");
-    if (event.type === "slow" || event.type === "frenzy") audio.play("event");
+    if (event.type === "slow" || event.type === "frenzy" || event.type === "mixer" || event.type === "heart" || event.type === "expand") {
+      audio.play("event");
+    }
+    if (event.type === "rewind") audio.play("flip");
+    if (event.type === "blast") {
+      onErase(event);
+      audio.play("lightning");
+    }
     if (event.type === "freeze") audio.play("freeze");
     if (event.type === "event") audio.play("event");
     if (event.type === "dying") audio.play("fail");

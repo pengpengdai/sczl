@@ -87,7 +87,7 @@ export function levelGuide(level) {
   if (content.items.rainbow > 0) lines.push(`本关万能色 ×${content.items.rainbow}`);
   const need = comboNeedFor(n);
   if (need > 0) lines.push(`想拿三星：最高连击至少 ${need}`);
-  lines.push("上方技能：闪电清场、磁力填色、慢动作、翻面");
+  lines.push("上方道具可左右滑动，扩容瓶能提高间色上限");
   return {
     level: n,
     title: `第 ${n} 关`,

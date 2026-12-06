@@ -1,4 +1,5 @@
 import { COLORS, LEVEL_SELECT_COUNT, RECIPES, levelGuide } from "./levels.js";
+import { ITEM_KEYS, ITEMS, canAfford, itemStock, maxUsesPerRound } from "./shop.js";
 
 function clock(seconds) {
   const whole = Math.max(0, Math.floor(seconds));
@@ -58,6 +59,26 @@ function levelInfoModal(game, base) {
 
 function chips(library) {
   return library.map((id) => `<i style="--c:${COLORS[id].hex}" data-pigment="${id}"><b class="shape ${COLORS[id].shape}"></b></i>`).join("");
+}
+
+function shopCards(game, base) {
+  return ITEM_KEYS.map((key) => {
+    const item = ITEMS[key];
+    const stock = itemStock(game.meta, key);
+    const afford = canAfford(game.meta, key);
+    return `<article class="shop-card" data-item="${key}">
+      <div class="icon"><img src="${base}${item.icon}" alt=""></div>
+      <div class="name"><span>${item.name}</span><span class="tag">${item.tag}</span></div>
+      <p class="desc">${item.desc}</p>
+      <div class="meta">
+        <span class="stock">库存 ${stock}</span>
+        <div class="shop-actions">
+          <button class="buy" type="button" data-go="buy" data-item="${key}" ${afford ? "" : "disabled"}>${item.price} 金币</button>
+          <button class="ad" type="button" data-go="ad" data-item="${key}">看广告</button>
+        </div>
+      </div>
+    </article>`;
+  }).join("");
 }
 
 export function paintShape(node, pigment) {
@@ -126,21 +147,38 @@ export function overlayMarkup(game, base = "assets/") {
     const level = game.meta.level || 1;
     const daily = game.dailyChallenge();
     const done = game.dailyFinishedToday();
+    const bag = ITEM_KEYS.reduce((sum, key) => sum + (game.meta[key] || 0), 0);
     return `<div class="sheet home">
+      <div class="home-top">
+        <span class="home-pill"><img src="${base}coin.svg" alt=""> ${game.meta.coins || 0}</span>
+        <span class="home-pill soft">道具 ${bag}</span>
+      </div>
       <img class="key-art" src="${base}key-art.jpg" alt="">
       <p class="eyebrow">COLOR DROP</p>
       <h1>色彩坠落</h1>
       <p class="sub">点色 · 调色 · 抢在落地前</p>
-      <div class="home-actions">
-        <button class="btn btn-primary" type="button" data-go="play">继续第 ${level} 关</button>
-        <button class="btn btn-secondary" type="button" data-go="levels">关卡解锁</button>
-        <button class="btn btn-secondary${done ? " done" : ""}" type="button" data-go="daily">${done ? "再玩今日挑战" : "每日挑战"}</button>
+      <button class="btn btn-primary home-play" type="button" data-go="play">
+        <img src="${base}icon-levels.svg" alt="">
+        <span>继续第 ${level} 关</span>
+      </button>
+      <div class="home-grid">
+        <button class="home-tile" type="button" data-go="shop">
+          <i class="tile-icon shop"><img src="${base}icon-shop.svg" alt=""></i>
+          <b>道具店</b>
+          <span>金币购买</span>
+        </button>
+        <button class="home-tile" type="button" data-go="levels">
+          <i class="tile-icon levels"><img src="${base}icon-levels.svg" alt=""></i>
+          <b>关卡</b>
+          <span>查看玩法</span>
+        </button>
+        <button class="home-tile${done ? " done" : ""}" type="button" data-go="daily">
+          <i class="tile-icon daily"><img src="${base}icon-daily.svg" alt=""></i>
+          <b>${done ? "再挑战" : "每日"}</b>
+          <span>${daily.title}</span>
+        </button>
       </div>
-      <p class="daily-tag">${daily.title} · ${daily.sub}</p>
-      <p class="tip"><img src="${base}coin.svg" alt=""> ${game.meta.coins || 0}
-        <span class="skill-stock"><img src="${base}icon-lightning.svg" alt=""> ${game.meta.lightning || 0}</span>
-        <span class="skill-stock"><img src="${base}icon-magnet.svg" alt=""> ${game.meta.magnet || 0}</span>
-      </p>
+      <p class="daily-tag">${daily.sub}</p>
     </div>`;
   }
   if (game.phase === "levels") {
@@ -151,6 +189,28 @@ export function overlayMarkup(game, base = "assets/") {
       <div class="level-grid">${levelGrid(game, base)}</div>
       <button class="btn btn-text" type="button" data-go="home">返回主页</button>
       ${levelInfoModal(game, base)}
+    </div>`;
+  }
+  if (game.phase === "shop") {
+    const flash = game.shopFlash;
+    const flashModal = flash ? `<div class="shop-flash ${flash.kind}">
+      <div class="flash-icon"><img src="${base}${flash.icon}" alt=""></div>
+      <h2>${flash.title}</h2>
+      <p class="sub">${flash.sub}</p>
+      <button class="btn btn-primary" type="button" data-go="close-flash">好的</button>
+    </div>` : "";
+    return `<div class="sheet shop">
+      <div class="shop-head">
+        <div>
+          <p class="eyebrow">ITEM SHOP</p>
+          <h1>道具店</h1>
+        </div>
+        <span class="shop-coins"><img src="${base}coin.svg" alt=""> ${game.meta.coins || 0}</span>
+      </div>
+      <p class="sub">金币可买，也可看广告领取。除扩容瓶外，每关每种道具只能用 1 次。</p>
+      <div class="shop-list">${shopCards(game, base)}</div>
+      <button class="btn btn-text" type="button" data-go="home">返回主页</button>
+      ${flashModal}
     </div>`;
   }
   if (game.phase === "intro") {
@@ -220,12 +280,9 @@ export function createUI(game) {
   const overlay = document.getElementById("overlay");
   const palette = document.getElementById("palette");
   const cells = [...document.querySelectorAll("[data-cell]")];
-  const skillBtns = {
-    lightning: document.querySelector('[data-act="lightning"]'),
-    magnet: document.querySelector('[data-act="magnet"]'),
-    slow: document.querySelector('[data-act="slow"]'),
-    flip: document.querySelector('[data-act="flip"]'),
-  };
+  const skillBtns = Object.fromEntries(
+    ITEM_KEYS.map((key) => [key, document.querySelector(`[data-act="${key}"]`)]),
+  );
   const freezeBtn = document.querySelector('[data-act="freeze"]');
   const clearBtn = document.querySelector('[data-act="clear"]');
   const fill = document.getElementById("fill");
@@ -255,11 +312,21 @@ export function createUI(game) {
     if (!action) return;
     if (action === "play") game.startLevel(game.meta.level || 1);
     if (action === "levels") game.openLevels();
+    if (action === "shop") game.openShop();
     if (action === "daily") game.startDaily();
     if (action === "start") game.beginFromIntro();
     if (action === "resume") game.resume();
     if (action === "home") game.goHome();
     if (action === "close-info") game.clearLevelFocus();
+    if (action === "buy") {
+      const key = event.target.closest("[data-item]")?.dataset.item;
+      if (key) game.buyItem(key);
+    }
+    if (action === "ad") {
+      const key = event.target.closest("[data-item]")?.dataset.item;
+      if (key) game.watchAdForItem(key);
+    }
+    if (action === "close-flash") game.clearShopFlash();
     if (action === "play-level") {
       const n = Number(event.target.closest("[data-go]")?.dataset.level);
       if (n) game.startLevel(n);
@@ -307,13 +374,15 @@ export function createUI(game) {
     for (const [key, btn] of Object.entries(skillBtns)) {
       if (!btn) continue;
       const stock = game.meta[key] || 0;
-      const used = !!game.skillUsed?.[key];
+      const used = game.skillUsed?.[key] || 0;
+      const limit = maxUsesPerRound(key);
+      const spent = used >= limit;
       btn.querySelector("em").textContent = String(stock);
-      btn.classList.toggle("off", stock <= 0 || used);
-      btn.classList.toggle("used", used);
-      btn.classList.toggle("active", key === "slow" && game.slowMoLeft > 0);
+      btn.classList.toggle("off", stock <= 0 || spent);
+      btn.classList.toggle("used", spent);
+      btn.classList.toggle("active", (key === "slow" && game.slowMoLeft > 0) || (key === "expand" && used > 0 && !spent));
     }
-    freezeBtn.classList.toggle("gone", !game.config || quota.freeze <= 0 || game.phase === "home" || game.phase === "levels");
+    freezeBtn.classList.toggle("gone", !game.config || quota.freeze <= 0 || game.phase === "home" || game.phase === "levels" || game.phase === "shop");
     freezeBtn.querySelector("em").textContent = String(game.items.freeze || 0);
     freezeBtn.classList.toggle("off", (game.items.freeze || 0) <= 0);
     freezeBtn.classList.toggle("active", game.freezeLeft > 0);
@@ -347,22 +416,24 @@ export function createUI(game) {
   function syncOverlay(now) {
     const count = game.phase === "countdown" ? Math.max(1, Math.ceil(game.countT)) : "";
     const focus = game.levelFocus ? `${game.levelFocus.level}-${game.levelFocus.locked ? 1 : 0}` : "";
+    const bag = ITEM_KEYS.map((key) => game.meta[key] || 0).join(",");
     const next = [
       game.phase,
       game.mode || "",
       game.level || "",
       game.meta.level,
       game.meta.coins,
-      game.meta.lightning || 0,
-      game.meta.magnet || 0,
+      bag,
+      game.shopToast || "",
+      game.shopFlash ? `${game.shopFlash.kind}:${game.shopFlash.title}` : "",
       game.stars || "",
       game.comboBlocked ? 1 : 0,
       focus,
       count,
     ].join("|");
     overlay.classList.toggle("bare", game.phase === "countdown");
-    overlay.classList.toggle("dim", game.phase === "fail" || game.phase === "clear" || game.phase === "levels");
-    const shown = ["home", "levels", "intro", "countdown", "paused", "clear", "fail"].includes(game.phase);
+    overlay.classList.toggle("dim", game.phase === "fail" || game.phase === "clear" || game.phase === "levels" || game.phase === "shop");
+    const shown = ["home", "levels", "shop", "intro", "countdown", "paused", "clear", "fail"].includes(game.phase);
     overlay.hidden = !shown;
     if (!shown) {
       signature = next;
@@ -414,7 +485,7 @@ export function createUI(game) {
   }
 
   function sync(now = performance.now()) {
-    app.classList.toggle("is-home", game.phase === "home" || game.phase === "levels");
+    app.classList.toggle("is-home", game.phase === "home" || game.phase === "levels" || game.phase === "shop");
     stage.classList.toggle("dying", game.phase === "dying" || game.phase === "fail");
     syncHud();
     syncCells();
