@@ -322,6 +322,25 @@ export function createFx(game, audio) {
     state.ghosts.push({ kind: "erase", colors: event.bar.colors, y: event.bar.y, t: 0, popAt: 0.35 });
   }
 
+  function onLightning(event) {
+    event.bars.forEach((bar, i) => {
+      state.ghosts.push({ kind: "chain", colors: bar.colors, y: bar.y, t: 0, popAt: 0.08 + i * 0.06 });
+      setTimeout(() => audio.play("pop", i + 2), (0.08 + i * 0.06) * 1000);
+    });
+    const { barX, barW, deathTop } = game.layout;
+    state.rings.push({ x: barX + barW / 2, y: deathTop * 0.35, r: 16, grow: 420, life: 0.4, max: 0.4, color: "255,230,90" });
+    state.shake = Math.max(state.shake, 0.32);
+    audio.play("lightning");
+    vibrate([18, 24, 40]);
+  }
+
+  function onFlip(event) {
+    const { barX, barW, cell } = game.layout;
+    state.rings.push({ x: barX + barW / 2, y: event.bar.y + cell / 2, r: 12, grow: 220, life: 0.35, max: 0.35, color: "161,91,255" });
+    audio.play("flip");
+    vibrate(18);
+  }
+
   function handle(event) {
     if (event.type === "level") {
       state.ghosts = [];
@@ -346,6 +365,10 @@ export function createFx(game, audio) {
     if (event.type === "hurt") onHurt(event);
     if (event.type === "bounce") onBounce(event);
     if (event.type === "erase") onErase(event);
+    if (event.type === "lightning") onLightning(event);
+    if (event.type === "flip") onFlip(event);
+    if (event.type === "magnet") audio.play("magnet");
+    if (event.type === "slow" || event.type === "frenzy") audio.play("event");
     if (event.type === "freeze") audio.play("freeze");
     if (event.type === "event") audio.play("event");
     if (event.type === "dying") audio.play("fail");

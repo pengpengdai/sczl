@@ -3,6 +3,7 @@ import {
   MIX_CAP,
   canMix,
   crossedDeath,
+  getDailyChallenge,
   getLevel,
   layoutView,
   makeBarSequence,
@@ -55,16 +56,25 @@ export function runTests() {
 
   test("level table keeps targets and speeds, drops refresh and bomb", () => {
     const one = getLevel(1);
-    assert(one.target === 10 && one.speed === 13 && one.interval === 5 && one.lives === 3);
+    assert(one.target === 5 && one.speedTier === 1 && one.lives === 3);
     assert(one.library.join() === "red,yellow,blue");
     assert(!("refresh" in one.items) && !("bomb" in one.items));
+    const two = getLevel(2);
+    assert(two.target === 10 && two.speedTier === 2 && two.speed > one.speed);
+    const three = getLevel(3);
+    assert(three.target === 15 && three.speedTier === 3 && three.speed > two.speed);
     const five = getLevel(5);
-    assert(five.library.includes("black") && five.items.freeze === 2);
+    assert(five.target === 25 && five.library.includes("black") && five.items.freeze === 2);
     const ten = getLevel(10);
-    assert(ten.target === 100 && ten.speed === 32 && ten.interval === 2.8);
+    assert(ten.target === 50 && ten.speed > five.speed && ten.speed <= 26);
     const twenty = getLevel(20);
-    assert(twenty.target === 250 && twenty.speed === 36 && twenty.interval === 2.2);
-    for (let n = 1; n <= 12; n += 1) assert(!getLevel(n).library.includes("orange"));
+    assert(twenty.target === 100);
+    assert(twenty.speed >= getLevel(19).speed);
+    for (let n = 1; n <= 12; n += 1) {
+      assert(getLevel(n).target === n * 5);
+      assert(!getLevel(n).library.includes("orange"));
+      if (n > 1) assert(getLevel(n).speed >= getLevel(n - 1).speed);
+    }
   });
 
   test("recipes: two primaries make a mixed color, black needs a mixed color", () => {
@@ -230,6 +240,7 @@ export function runTests() {
     assert(scoreFor({ combo: 1, level: 1, rage: true }) === 200);
     assert(scoreFor({ combo: 1, level: 1, clutch: true }) === 300);
     assert(starCount(90, 10, 9) === 3 && starCount(117, 10, 9) === 2 && starCount(200, 10, 9) === 1);
+    assert(getLevel(2).comboNeed === 2 && getLevel(1).comboNeed === 0);
     const game = playing(2);
     const bar = withBar(game, ["red", "yellow", "blue", "red", "yellow"], game.layout.deathTop - game.layout.cell - 20);
     const result = tapAll(game, bar.colors);
@@ -245,6 +256,45 @@ export function runTests() {
     assert(bar.y === 50);
     game.step(1.5);
     assert(bar.y > 50);
+  });
+
+  test("lightning clears every bar once per round and spends stock", () => {
+    const game = playing(2);
+    game.meta.lightning = 2;
+    game.skillUsed.lightning = false;
+    withBar(game, ["red", "yellow", "blue", "red", "yellow"], 80);
+    withBar(game, ["blue", "yellow", "red", "blue", "yellow"], 180);
+    game.spawnAcc = -99;
+    const result = game.useLightning();
+    assert(result.ok && result.cleared === 2);
+    assert(game.bars.length === 0 && game.progress === 2 && game.meta.lightning === 1);
+    assert(game.skillUsed.lightning);
+    assert(!game.useLightning().ok);
+    game.meta.lightning = 0;
+    game.skillUsed.lightning = false;
+    withBar(game, ["red", "yellow", "blue", "red", "yellow"], 90);
+    const ad = game.useLightning();
+    assert(!ad.ok && ad.pendingAd);
+  });
+
+  test("magnet fills the next correct color, flip reverses the nearest bar", () => {
+    const game = playing(2);
+    game.meta.magnet = 1;
+    game.meta.flip = 1;
+    game.skillUsed.magnet = false;
+    game.skillUsed.flip = false;
+    const bar = withBar(game, ["red", "yellow", "blue", "red", "yellow"], 160);
+    game.spawnAcc = -99;
+    assert(game.useMagnet().ok && game.board[0].color === "red");
+    assert(game.useFlip().ok && bar.colors[0] === "yellow" && bar.colors[4] === "red");
+  });
+
+  test("combo three starts frenzy scoring, and stars need combo", () => {
+    assert(scoreFor({ combo: 3, level: 1, frenzy: true }) === 280);
+    assert(starCount(10, 10, 9, 1, 2) === 2);
+    assert(starCount(10, 10, 9, 2, 2) === 3);
+    const daily = getDailyChallenge("2026-12-06");
+    assert(daily.daily && daily.target >= 8 && daily.rule);
   });
 
   test("only three bars at once, and spawns wait for room", () => {

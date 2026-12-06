@@ -13,12 +13,13 @@ function shell() {
     <header class="hud">
       <div class="who"><img class="avatar" src="${A}avatar-idle.jpg" alt=""><b class="level">第 1 关</b></div>
       <div class="hearts"><img src="${A}heart.svg" alt=""><img src="${A}heart.svg" alt=""><img src="${A}heart.svg" alt=""></div>
-      <div class="progress-box"><div class="progress-num"><b class="done">0</b><span class="goal">/10</span></div><div class="track"><i class="fill"></i></div></div>
+      <div class="progress-box"><div class="progress-num"><b class="done">0</b><span class="goal">/5</span></div><div class="track"><i class="fill"></i></div></div>
       <button class="icon-btn" type="button"><img src="${A}icon-pause.svg" alt=""></button>
     </header>
-    <div class="stage"><canvas></canvas><div class="vignette"></div><div class="hurt"></div><div class="ice" hidden></div><div class="banner" hidden></div><div class="toast" hidden></div></div>
+    <div class="stage"><canvas></canvas><div class="vignette"></div><div class="hurt"></div><div class="ice" hidden></div><div class="bolt" hidden></div><div class="banner" hidden></div><div class="toast" hidden></div></div>
     <section class="tray">
       <div class="row board-row">
+        <button class="tool" type="button" data-act="lightning"><img src="${A}icon-lightning.svg" alt=""><em>1</em></button>
         <button class="tool" type="button" data-act="freeze"><img src="${A}icon-freeze.svg" alt=""><em>2</em></button>
         <div class="board">${cellsHTML}</div>
         <button class="tool" type="button" data-act="clear"><img src="${A}icon-clear.svg" alt=""></button>

@@ -5,6 +5,7 @@ import {
   canMix,
   comboTitle,
   crossedDeath,
+  getDailyChallenge,
   getLevel,
   isPrimary,
   layoutView,
@@ -15,6 +16,8 @@ import {
   scoreFor,
   starCount,
 } from "./levels.js";
+
+const SKILL_KEYS = ["lightning", "magnet", "slow", "flip"];
 
 const EVENTS = {
   lucky: { title: "幸运色", sub: "含这个颜色的色带，进度 +2" },
@@ -34,15 +37,24 @@ export class Game {
   constructor(opts = {}) {
     this.rng = opts.rng || Math.random;
     this.onMeta = opts.onMeta || (() => {});
-    this.meta = opts.meta || { level: 1, stars: {}, coins: 0, best: {}, hints: {} };
+    this.meta = opts.meta || { level: 1, stars: {}, coins: 0, best: {}, hints: {}, dailyDone: {} };
     this.meta.stars ||= {};
     this.meta.best ||= {};
     this.meta.hints ||= {};
+    this.meta.dailyDone ||= {};
+    for (const key of SKILL_KEYS) this.meta[key] ||= 0;
     if (!this.meta.level) this.meta.level = 1;
+    this.skillUsed = { lightning: false, magnet: false, slow: false, flip: false };
+    this.boltFlash = 0;
+    this.mode = "story";
+    this.frenzyLeft = 0;
+    this.slowMoLeft = 0;
+    this.claimDailySkills();
     this.viewW = 375;
     this.viewH = 640;
     this.layout = layoutView(this.viewW, this.viewH);
     this.phase = "home";
+    this.levelFocus = null;
     this.palette = [];
     this.board = blankBoard();
     this.bars = [];
@@ -88,7 +100,16 @@ export class Game {
   }
 
   startLevel(n) {
-    const config = getLevel(n);
+    this.mode = "story";
+    this.beginRun(getLevel(n));
+  }
+
+  startDaily() {
+    this.mode = "daily";
+    this.beginRun(getDailyChallenge(this.todayKey()));
+  }
+
+  beginRun(config) {
     this.config = config;
     this.level = config.level;
     this.phase = "intro";
@@ -109,9 +130,14 @@ export class Game {
     this.items = { ...config.items };
     this.lives = config.lives;
     this.freezeLeft = 0;
+    this.skillUsed = { lightning: false, magnet: false, slow: false, flip: false };
+    this.boltFlash = 0;
+    this.frenzyLeft = 0;
+    this.slowMoLeft = 0;
     this.bars = [];
     this.lock = null;
     this.spawnAcc = 0;
+    this.claimDailySkills();
     this.prevColors = null;
     this.eventFired = false;
     this.rage = false;
@@ -119,8 +145,8 @@ export class Game {
     this.banner = null;
     this.toastMsg = "";
     this.toastT = 0;
-    this.tutorialDone = false;
-    this.tutorialPlaced = false;
+    this.tutorialDone = this.mode === "daily" || config.level !== 1;
+    this.tutorialPlaced = this.tutorialDone;
     this.mixedOnce = false;
     this.residual = 0;
     this.failReason = "";
@@ -144,7 +170,7 @@ export class Game {
 
   beginFromIntro() {
     if (this.phase !== "intro") return;
-    if (this.level === 1) {
+    if (this.mode === "story" && this.level === 1) {
       this.phase = "countdown";
       this.countT = 3;
       return;
@@ -162,7 +188,16 @@ export class Game {
 
   showHint() {
     const hints = this.meta.hints;
+    if (this.mode === "daily") {
+      this.toast(this.config.sub || "完成今日挑战", 3.2);
+      return;
+    }
     if (this.level === 1 && !hints.l1) this.toast("点颜色，按色带顺序填满 5 格", 3);
+    else if (!hints.skills) {
+      hints.skills = true;
+      this.toast("上方技能：闪电清场 · 磁力填色 · 慢放 · 翻面", 3.4);
+      this.onMeta(this.meta);
+    }
     if (this.level === 2 && !hints.mix) {
       hints.mix = true;
       this.toast("把黄拖到蓝上，调出 2 个绿", 3.2);
@@ -204,12 +239,97 @@ export class Game {
 
   goHome() {
     this.phase = "home";
+    this.mode = "story";
+    this.levelFocus = null;
     this.banner = null;
     this.toastMsg = "";
     this.hover = null;
     this.bars = [];
     this.board = blankBoard();
     this.lock = null;
+    this.frenzyLeft = 0;
+    this.slowMoLeft = 0;
+    this.claimDailySkills();
+  }
+
+  openLevels() {
+    this.phase = "levels";
+    this.mode = "story";
+    this.levelFocus = null;
+    this.banner = null;
+    this.toastMsg = "";
+    this.hover = null;
+    this.bars = [];
+    this.board = blankBoard();
+    this.lock = null;
+  }
+
+  unlockedLevel() {
+    return Math.max(1, this.meta.level || 1);
+  }
+
+  isLevelUnlocked(n) {
+    return (n | 0) >= 1 && (n | 0) <= this.unlockedLevel();
+  }
+
+  focusLevel(n) {
+    const level = Math.max(1, n | 0);
+    this.levelFocus = {
+      level,
+      locked: !this.isLevelUnlocked(level),
+    };
+  }
+
+  clearLevelFocus() {
+    this.levelFocus = null;
+  }
+
+  todayKey() {
+    const d = new Date();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${d.getFullYear()}-${m}-${day}`;
+  }
+
+  dailyChallenge() {
+    return getDailyChallenge(this.todayKey());
+  }
+
+  dailyFinishedToday() {
+    return !!this.meta.dailyDone?.[this.todayKey()];
+  }
+
+  claimDailySkills() {
+    const today = this.todayKey();
+    if (this.meta.skillDay === today) return false;
+    this.meta.skillDay = today;
+    for (const key of SKILL_KEYS) {
+      this.meta[key] = (this.meta[key] || 0) + 1;
+    }
+    this.onMeta(this.meta);
+    return true;
+  }
+
+  grantSkill(key, count = 1) {
+    if (!SKILL_KEYS.includes(key)) return 0;
+    this.meta[key] = Math.max(0, (this.meta[key] || 0) + count);
+    this.onMeta(this.meta);
+    return this.meta[key];
+  }
+
+  watchAdForSkill(key = "lightning") {
+    // TODO: wire rewarded ad SDK, then call grantSkill(key, 1) on success.
+    this.toast("看广告再得技能 · 即将开放", 2.2);
+    return { ok: false, pendingAd: true, skill: key };
+  }
+
+  spendSkill(key) {
+    if (this.skillUsed[key]) return this.fail("本局已用过这个技能");
+    if ((this.meta[key] || 0) <= 0) return this.watchAdForSkill(key);
+    this.meta[key] -= 1;
+    this.skillUsed[key] = true;
+    this.onMeta(this.meta);
+    return { ok: true };
   }
 
   spawnInterval() {
@@ -221,7 +341,7 @@ export class Game {
   spawnBar() {
     const colors = makeBarSequence(this.config.library, this.prevColors, this.rng);
     this.prevColors = colors.slice();
-    const hold = this.level === 1 && !this.tutorialDone;
+    const hold = this.mode === "story" && this.level === 1 && !this.tutorialDone;
     const bar = { id: ++this.uid, colors, y: hold ? 80 : -8, hold };
     this.bars.push(bar);
     this.emit("spawn", { id: bar.id });
@@ -229,7 +349,7 @@ export class Game {
   }
 
   trySpawn(dt) {
-    if (this.level === 1 && !this.tutorialDone) return;
+    if (this.mode === "story" && this.level === 1 && !this.tutorialDone) return;
     if (this.freezeLeft > 0) return;
     if (this.progress >= this.config.target) return;
     this.spawnAcc += dt;
@@ -246,7 +366,7 @@ export class Game {
       if (bar.hold) continue;
       bar.y += this.config.speed * dt;
       if (!crossedDeath(bar.y + this.layout.cell, this.layout.deathTop)) continue;
-      if (this.level === 1) {
+      if (this.mode === "story" && this.level === 1) {
         this.emit("bounce", { bar: snapshot(bar) });
         bar.y = 40;
         this.toast("第 1 关碰线不扣心，下一关就要小心了", 2.4);
@@ -316,12 +436,16 @@ export class Game {
       this.emit("reject", { slot: slotIndex, cell: index, color: cell.color, rainbow: cell.rainbow });
       return { ok: false, wrong: true, reason: "对不上" };
     }
+    if (index === 4 && this.config.rule === "mirrorOnly" && !(lock.mirror && !lock.forward)) {
+      this.emit("reject", { slot: slotIndex, cell: index, color: cell.color, rainbow: cell.rainbow });
+      return this.fail("今日必须镜像填完");
+    }
     if (cell.rainbow) this.items.rainbow -= 1;
-    else if (!this.palette[slotIndex].primary) this.palette[slotIndex].count -= 1;
+    else if (slotIndex >= 0 && !this.palette[slotIndex].primary) this.palette[slotIndex].count -= 1;
     this.board = trial;
     this.lock = lock;
     this.emit("place", { slot: slotIndex, cell: index, color: cell.color, rainbow: cell.rainbow, bar: lock.bar.id });
-    if (this.level === 1 && !this.tutorialPlaced) {
+    if (this.mode === "story" && this.level === 1 && !this.tutorialPlaced) {
       this.tutorialPlaced = true;
       this.toast("顺着亮起的色带填下去，倒着填也算", 2.6);
     }
@@ -419,9 +543,17 @@ export class Game {
     else this.combo += 1;
     this.lastClearAt = this.elapsed;
     if (this.combo > this.bestCombo) this.bestCombo = this.combo;
+    if (this.combo >= 3) {
+      if (this.frenzyLeft <= 0) {
+        this.banner = { id: "frenzy", title: "狂热时刻", sub: "8 秒内得分 ×2", t: 2.2 };
+        this.emit("frenzy");
+      }
+      this.frenzyLeft = 8;
+    }
     const clutch = this.layout.deathTop - (bar.y + this.layout.cell) <= 40;
     const rage = !!(this.rage && this.bars.length >= 3);
-    const gained = scoreFor({ combo: this.combo, level: this.level, rage, clutch });
+    const frenzy = this.frenzyLeft > 0;
+    const gained = scoreFor({ combo: this.combo, level: Math.max(1, this.level), rage, clutch, frenzy });
     this.score += gained;
     let steps = 1;
     if (this.lucky && this.lucky.left > 0 && bar.colors.includes(this.lucky.color)) {
@@ -438,13 +570,15 @@ export class Game {
     const bits = [];
     if (clutch) bits.push("千钧一发");
     if (mirror) bits.push("镜像");
+    if (frenzy) bits.push("狂热");
     const title = comboTitle(this.combo);
     if (title) bits.push(title);
-    this.lastClear = { mirror, clutch, score: gained, combo: this.combo, rage, steps, title: bits.join(" · ") };
+    this.lastClear = { mirror, clutch, score: gained, combo: this.combo, rage, frenzy, steps, title: bits.join(" · ") };
     this.emit("clear", { bar: snapshot(bar), cells, mirror, clutch, gained, steps, combo: this.combo, title: bits.join(" · ") });
-    if (this.level === 1 && !this.tutorialDone) {
+    if (this.mode === "story" && this.level === 1 && !this.tutorialDone) {
       this.tutorialDone = true;
       this.meta.hints.l1 = true;
+      this.onMeta(this.meta);
       for (const item of this.bars) item.hold = false;
       if (this.bars.length === 0 && this.progress < this.config.target) this.spawnBar();
     }
@@ -460,13 +594,13 @@ export class Game {
   }
 
   maybeEvent() {
-    if (this.eventFired || this.level < 4) return;
+    if (this.mode === "daily" || this.eventFired || this.level < 4) return;
     if (this.progress / this.config.target < 0.6) return;
     this.triggerEvent();
   }
 
   triggerEvent(forced) {
-    if (this.eventFired || this.level < 4) return;
+    if (this.mode === "daily" || this.eventFired || this.level < 4) return;
     this.eventFired = true;
     const type = forced || rollEvent(this.rng);
     if (type === "lucky") {
@@ -493,6 +627,10 @@ export class Game {
 
   use(action) {
     if (action === "freeze") return this.useFreeze();
+    if (action === "lightning") return this.useLightning();
+    if (action === "magnet") return this.useMagnet();
+    if (action === "slow") return this.useSlow();
+    if (action === "flip") return this.useFlip();
     if (action === "clear") return this.clearBoard();
     return this.fail("", true);
   }
@@ -507,17 +645,120 @@ export class Game {
     return { ok: true };
   }
 
+  useLightning() {
+    if (this.phase !== "playing") return this.fail("", true);
+    if (!this.bars.length) return this.fail("场上没有色带");
+    const spent = this.spendSkill("lightning");
+    if (!spent.ok) return spent;
+    const bars = this.bars.map(snapshot);
+    this.bars = [];
+    this.progress = Math.min(this.config.target, this.progress + bars.length);
+    this.score += 80 * bars.length;
+    this.combo = Math.max(this.combo, 1);
+    this.cheerT = 0.9;
+    this.boltFlash = 0.45;
+    this.slowT = Math.max(this.slowT, 0.2);
+    this.relock();
+    this.emit("lightning", { bars });
+    this.maybeEvent();
+    if (this.progress >= this.config.target && this.phase === "playing") {
+      this.residual = 0;
+      this.phase = "burst";
+      this.burstT = 0.85;
+    }
+    return { ok: true, cleared: bars.length };
+  }
+
+  neededColor(index, lock) {
+    const forward = lock.forward || (!lock.mirror);
+    return forward ? lock.bar.colors[index] : lock.bar.colors[4 - index];
+  }
+
+  useMagnet() {
+    if (this.phase !== "playing") return this.fail("", true);
+    if (!this.bars.length) return this.fail("场上没有色带");
+    const index = this.nextCell();
+    if (index < 0) return this.fail("画板已满");
+    let lock = this.lock;
+    if (!lock) {
+      const nearest = this.bars.reduce((a, b) => (a.y > b.y ? a : b));
+      lock = { bar: nearest, forward: true, mirror: false };
+    }
+    const color = this.neededColor(index, lock);
+    const slotIndex = this.palette.findIndex((slot) => slot.id === color);
+    if (slotIndex < 0) return this.fail("本关没有这种颜色");
+    const slot = this.palette[slotIndex];
+    let cell;
+    if (this.canUseSlot(slot)) cell = { color: slot.id, rainbow: false, slot: slotIndex };
+    else if (this.items.rainbow > 0) cell = { color: null, rainbow: true, slot: -1 };
+    else {
+      this.emit("empty", { slot: slotIndex });
+      return this.fail(`${COLORS[slot.id].name}色不够，先调出来`);
+    }
+    const spent = this.spendSkill("magnet");
+    if (!spent.ok) return spent;
+    const result = this.tryPlace(index, cell, cell.rainbow ? -1 : slotIndex);
+    if (!result.ok) {
+      this.meta.magnet += 1;
+      this.skillUsed.magnet = false;
+      this.onMeta(this.meta);
+      return result;
+    }
+    this.emit("magnet", { cell: index, color });
+    return { ok: true, ...result };
+  }
+
+  useSlow() {
+    if (this.phase !== "playing") return this.fail("", true);
+    if (this.slowMoLeft > 0) return this.fail("慢动作进行中", true);
+    const spent = this.spendSkill("slow");
+    if (!spent.ok) return spent;
+    this.slowMoLeft = 5;
+    this.banner = { id: "slow", title: "慢动作", sub: "全场减速 5 秒", t: 1.8 };
+    this.emit("slow");
+    return { ok: true };
+  }
+
+  useFlip() {
+    if (this.phase !== "playing") return this.fail("", true);
+    if (!this.bars.length) return this.fail("场上没有色带");
+    const spent = this.spendSkill("flip");
+    if (!spent.ok) return spent;
+    const nearest = this.bars.reduce((a, b) => (a.y > b.y ? a : b));
+    nearest.colors = nearest.colors.slice().reverse();
+    this.relock();
+    this.emit("flip", { bar: snapshot(nearest) });
+    this.toast("最危险的色带翻面了", 1.6);
+    return { ok: true };
+  }
+
   finishClear() {
-    this.stars = starCount(this.elapsed, this.config.target, this.config.barTime);
-    this.clearBonus = 200 * this.level;
+    const comboNeed = this.config.comboNeed || 0;
+    this.stars = starCount(this.elapsed, this.config.target, this.config.barTime, this.bestCombo, comboNeed);
+    this.comboBlocked = comboNeed > 0 && this.bestCombo < comboNeed;
+    this.clearBonus = 200 * Math.max(1, this.level || 1);
     this.score += this.clearBonus;
     const mixedLeft = this.palette.reduce((sum, slot) => sum + (slot.primary ? 0 : slot.count), 0);
     this.itemLeft = this.items.rainbow + this.items.freeze;
     this.coinGain = this.itemLeft * 50 + this.lives * 30 + this.residual * 20 + mixedLeft * 5;
+    if (this.mode === "daily") {
+      const day = this.config.dayKey || this.todayKey();
+      if (!this.meta.dailyDone[day]) {
+        this.meta.dailyDone[day] = { stars: this.stars, score: this.score };
+        this.coinGain += 80;
+        this.grantSkill("lightning", 1);
+      } else {
+        this.meta.dailyDone[day] = {
+          stars: Math.max(this.meta.dailyDone[day].stars || 0, this.stars),
+          score: Math.max(this.meta.dailyDone[day].score || 0, this.score),
+        };
+      }
+    } else {
+      this.meta.stars[this.level] = Math.max(this.meta.stars[this.level] || 0, this.stars);
+      this.meta.best[this.level] = Math.max(this.meta.best[this.level] || 0, this.score);
+      if ((this.meta.level || 1) < this.level + 1) this.meta.level = this.level + 1;
+    }
     this.meta.coins += this.coinGain;
-    this.meta.stars[this.level] = Math.max(this.meta.stars[this.level] || 0, this.stars);
-    this.meta.best[this.level] = Math.max(this.meta.best[this.level] || 0, this.score);
-    if ((this.meta.level || 1) < this.level + 1) this.meta.level = this.level + 1;
     this.phase = "clear";
     this.emit("won");
     this.onMeta(this.meta);
@@ -532,6 +773,9 @@ export class Game {
     }
     if (this.cheerT > 0) this.cheerT -= dt;
     if (this.hurtT > 0) this.hurtT -= dt;
+    if (this.boltFlash > 0) this.boltFlash = Math.max(0, this.boltFlash - dt);
+    if (this.frenzyLeft > 0) this.frenzyLeft = Math.max(0, this.frenzyLeft - dt);
+    if (this.slowMoLeft > 0) this.slowMoLeft = Math.max(0, this.slowMoLeft - dt);
   }
 
   computeMood() {
@@ -549,6 +793,7 @@ export class Game {
 
   timeScale() {
     if (this.phase === "dying") return 0.3;
+    if (this.slowMoLeft > 0) return 0.4;
     return this.slowT > 0 ? 0.35 : 1;
   }
 

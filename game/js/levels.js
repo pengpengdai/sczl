@@ -21,20 +21,82 @@ export const RECIPES = {
 
 const SIX = ["red", "yellow", "blue", "green", "purple", "black"];
 
-const TABLE = {
-  1: { target: 10, library: ["red", "yellow", "blue"], speed: 13, interval: 5, items: { rainbow: 0, freeze: 0 } },
-  2: { target: 20, library: ["red", "yellow", "blue", "green"], speed: 14, interval: 5, items: { rainbow: 2, freeze: 0 } },
-  3: { target: 30, library: ["red", "yellow", "blue", "green", "purple"], speed: 17, interval: 4.5, items: { rainbow: 3, freeze: 2 } },
-  4: { target: 40, library: ["red", "yellow", "blue", "green", "purple"], speed: 20, interval: 4, items: { rainbow: 3, freeze: 2 } },
-  5: { target: 50, library: SIX, speed: 22, interval: 3.5, items: { rainbow: 3, freeze: 2 } },
-  6: { target: 60, library: SIX, speed: 24, interval: 3.4, items: { rainbow: 4, freeze: 2 } },
-  7: { target: 70, library: SIX, speed: 26, interval: 3.2, items: { rainbow: 4, freeze: 2 } },
-  8: { target: 80, library: SIX, speed: 28, interval: 3, items: { rainbow: 4, freeze: 2 } },
-  9: { target: 90, library: SIX, speed: 30, interval: 2.9, items: { rainbow: 4, freeze: 2 } },
-  10: { target: 100, library: SIX, speed: 32, interval: 2.8, items: { rainbow: 4, freeze: 2 } },
-};
+/** Visible slots on the level select screen. */
+export const LEVEL_SELECT_COUNT = 30;
+
+/** Speed tier 1 maps to this px/s; each next level adds a small step. */
+const SPEED_BASE = 12;
+const SPEED_STEP = 1.15;
+const SPEED_CAP = 26;
 
 const round2 = (n) => Math.round(n * 100) / 100;
+
+export function targetFor(level) {
+  return Math.max(1, level | 0) * 5;
+}
+
+export function speedTier(level) {
+  return Math.max(1, level | 0);
+}
+
+export function speedFor(level) {
+  const tier = speedTier(level);
+  return round2(Math.min(SPEED_CAP, SPEED_BASE + (tier - 1) * SPEED_STEP));
+}
+
+export function intervalFor(level) {
+  return round2(Math.max(2.6, 5 - (Math.max(1, level | 0) - 1) * 0.1));
+}
+
+function contentFor(level) {
+  if (level <= 1) {
+    return { library: ["red", "yellow", "blue"], items: { rainbow: 0, freeze: 0 } };
+  }
+  if (level === 2) {
+    return { library: ["red", "yellow", "blue", "green"], items: { rainbow: 2, freeze: 0 } };
+  }
+  if (level === 3) {
+    return { library: ["red", "yellow", "blue", "green", "purple"], items: { rainbow: 3, freeze: 2 } };
+  }
+  if (level === 4) {
+    return { library: ["red", "yellow", "blue", "green", "purple"], items: { rainbow: 3, freeze: 2 } };
+  }
+  if (level === 5) {
+    return { library: SIX, items: { rainbow: 3, freeze: 2 } };
+  }
+  return {
+    library: SIX,
+    items: { rainbow: Math.min(4, 3 + Math.floor((level - 5) / 3)), freeze: 2 },
+  };
+}
+
+export function levelGuide(level) {
+  const n = Math.max(1, level | 0);
+  const content = contentFor(n);
+  const lines = [
+    `下落速度档 ${speedTier(n)} · 每关只加快一点点`,
+    `消除 ${targetFor(n)} 条色带即可过关`,
+  ];
+  if (n === 1) lines.push("点颜色按顺序填满 5 格，倒着填也算");
+  if (n === 2) lines.push("解锁绿色：把黄拖到蓝上，一次得 2 个");
+  if (n === 3) lines.push("解锁紫色：红 + 蓝；本关开放冻结 3 秒");
+  if (n === 4) lines.push("进度过六成会触发幸运色 / 橡皮擦 / 狂暴");
+  if (n === 5) lines.push("解锁黑色：绿 + 红，或 紫 + 黄");
+  if (n >= 6) lines.push("六色齐全，注意先备好间色再开填");
+  if (content.items.freeze > 0) lines.push(`本关冻结 ×${content.items.freeze}`);
+  if (content.items.rainbow > 0) lines.push(`本关万能色 ×${content.items.rainbow}`);
+  const need = comboNeedFor(n);
+  if (need > 0) lines.push(`想拿三星：最高连击至少 ${need}`);
+  lines.push("上方技能：闪电清场、磁力填色、慢动作、翻面");
+  return {
+    level: n,
+    title: `第 ${n} 关`,
+    speed: speedTier(n),
+    target: targetFor(n),
+    library: content.library.slice(),
+    lines,
+  };
+}
 
 export function isPrimary(id) {
   return PRIMARY.includes(id);
@@ -95,11 +157,11 @@ export function crossedDeath(bottom, deathTop) {
   return bottom >= deathTop + 12;
 }
 
-export function scoreFor({ combo, level, rage = false, clutch = false }) {
+export function scoreFor({ combo, level, rage = false, clutch = false, frenzy = false }) {
   const mult = Math.min(3, 1 + 0.2 * (combo - 1));
-  const coef = 1 + 0.1 * (level - 1);
+  const coef = 1 + 0.1 * (Math.max(1, level) - 1);
   let score = 100 * mult * coef;
-  if (rage) score *= 2;
+  if (rage || frenzy) score *= 2;
   if (clutch) score += 200 * coef;
   return Math.round(score);
 }
@@ -113,17 +175,91 @@ export function comboTitle(combo) {
 
 export function barTimeFor(level) {
   if (level <= 1) return 9;
-  if (level >= 8) return 3.5;
-  return { 2: 8, 3: 7, 4: 6, 5: 5, 6: 4.5, 7: 4 }[level] ?? 3.5;
+  if (level >= 10) return 4;
+  return { 2: 8, 3: 7.5, 4: 7, 5: 6.5, 6: 6, 7: 5.5, 8: 5, 9: 4.5 }[level] ?? 4;
 }
 
-export function starCount(elapsedSec, target, barTime) {
+export function comboNeedFor(level) {
+  if (level <= 1) return 0;
+  if (level <= 4) return 2;
+  if (level <= 7) return 3;
+  return 4;
+}
+
+export function starCount(elapsedSec, target, barTime, bestCombo = 0, comboNeed = 0) {
   const standard = target * barTime;
   if (standard <= 0) return 1;
   const ratio = elapsedSec / standard;
-  if (ratio <= 1) return 3;
-  if (ratio <= 1.3) return 2;
-  return 1;
+  let stars = 1;
+  if (ratio <= 1) stars = 3;
+  else if (ratio <= 1.3) stars = 2;
+  if (comboNeed > 0 && bestCombo < comboNeed && stars >= 3) stars = 2;
+  return stars;
+}
+
+function dayHash(dayKey) {
+  let h = 2166136261;
+  for (let i = 0; i < dayKey.length; i += 1) {
+    h ^= dayKey.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+export function getDailyChallenge(dayKey) {
+  const modes = [
+    {
+      id: "mirror",
+      title: "镜像挑战",
+      sub: "必须倒序填完色带",
+      rule: "mirrorOnly",
+      target: 8,
+      library: ["red", "yellow", "blue", "green", "purple"],
+      speed: 18,
+      interval: 4,
+      items: { rainbow: 2, freeze: 1 },
+    },
+    {
+      id: "trio",
+      title: "三原色日",
+      sub: "只有红黄蓝，节奏更快",
+      rule: "trio",
+      target: 10,
+      library: ["red", "yellow", "blue"],
+      speed: 17,
+      interval: 3.8,
+      items: { rainbow: 1, freeze: 1 },
+    },
+    {
+      id: "rush",
+      title: "疾速挑战",
+      sub: "色带更快，目标更精简",
+      rule: "rush",
+      target: 8,
+      library: SIX,
+      speed: 28,
+      interval: 3,
+      items: { rainbow: 3, freeze: 2 },
+    },
+  ];
+  const pick = modes[dayHash(dayKey) % modes.length];
+  return {
+    level: 0,
+    daily: true,
+    dayKey,
+    id: pick.id,
+    title: pick.title,
+    sub: pick.sub,
+    rule: pick.rule,
+    target: pick.target,
+    speed: pick.speed,
+    interval: pick.interval,
+    library: pick.library.slice(),
+    items: { ...pick.items },
+    lives: 3,
+    barTime: 5,
+    comboNeed: 2,
+  };
 }
 
 export function rollEvent(rng) {
@@ -143,28 +279,18 @@ export function makeRng(seed) {
 
 export function getLevel(n) {
   const level = Math.max(1, n | 0);
-  let row;
-  if (level >= 11) {
-    const step = level - 10;
-    row = {
-      target: 100 + 15 * step,
-      library: SIX,
-      speed: round2(Math.min(36, 32 + step)),
-      interval: round2(Math.max(2.2, 2.8 - 0.06 * step)),
-      items: { rainbow: 4, freeze: 2 },
-    };
-  } else {
-    row = TABLE[level];
-  }
+  const content = contentFor(level);
   return {
     level,
-    target: row.target,
-    speed: row.speed,
-    interval: row.interval,
-    library: row.library.slice(),
-    items: { ...row.items },
+    target: targetFor(level),
+    speed: speedFor(level),
+    speedTier: speedTier(level),
+    interval: intervalFor(level),
+    library: content.library.slice(),
+    items: { ...content.items },
     lives: 3,
     barTime: barTimeFor(level),
+    comboNeed: comboNeedFor(level),
   };
 }
 

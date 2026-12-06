@@ -1,4 +1,4 @@
-import { COLORS, RECIPES } from "./levels.js";
+import { COLORS, LEVEL_SELECT_COUNT, RECIPES, levelGuide } from "./levels.js";
 
 function clock(seconds) {
   const whole = Math.max(0, Math.floor(seconds));
@@ -6,11 +6,54 @@ function clock(seconds) {
 }
 
 function tip(level) {
-  if (level === 1) return "点颜色就填进下一格，顺着色带填满 5 格";
-  if (level === 2) return "绿色要调：把黄拖到蓝上，一次得 2 个";
-  if (level === 3) return "紫 = 红 + 蓝。左边的雪花能冻住色带 3 秒";
-  if (level === 5) return "黑 = 绿 + 红，或 紫 + 黄";
-  return "色带更快了，先调好间色再开填";
+  return levelGuide(level).lines[2] || levelGuide(level).lines[0];
+}
+
+function starsRow(count, base) {
+  return [1, 2, 3].map((star) => {
+    const on = star <= (count || 0);
+    return `<img class="mini-star${on ? " on" : ""}" src="${base}star.svg" alt="">`;
+  }).join("");
+}
+
+function levelGrid(game, base) {
+  const unlocked = game.unlockedLevel();
+  const total = Math.max(LEVEL_SELECT_COUNT, unlocked + 2);
+  const cells = [];
+  for (let n = 1; n <= total; n += 1) {
+    const open = n <= unlocked;
+    const current = n === unlocked;
+    const stars = game.meta.stars?.[n] || 0;
+    cells.push(`<button class="level-cell${open ? "" : " locked"}${current ? " current" : ""}" type="button" data-level="${n}" aria-label="第 ${n} 关">
+      <b>${n}</b>
+      ${open ? `<span class="mini-stars">${starsRow(stars, base)}</span>` : `<span class="lock">锁</span>`}
+    </button>`);
+  }
+  return cells.join("");
+}
+
+function levelInfoModal(game, base) {
+  const focus = game.levelFocus;
+  if (!focus) return "";
+  const guide = levelGuide(focus.level);
+  if (focus.locked) {
+    return `<div class="level-modal">
+      <p class="eyebrow">LOCKED</p>
+      <h2>第 ${focus.level} 关未解锁</h2>
+      <p class="sub">先通关第 ${focus.level - 1} 关才能打开</p>
+      <button class="btn btn-primary" type="button" data-go="close-info">知道了</button>
+    </div>`;
+  }
+  const lines = guide.lines.map((line) => `<li>${line}</li>`).join("");
+  return `<div class="level-modal">
+    <p class="eyebrow">LEVEL ${guide.level}</p>
+    <h2>${guide.title}</h2>
+    <p class="sub">速度档 ${guide.speed} · 目标 ${guide.target} 条</p>
+    <div class="chips">${chips(guide.library)}</div>
+    <ul class="guide-list">${lines}</ul>
+    <button class="btn btn-primary" type="button" data-go="play-level" data-level="${guide.level}">开始挑战</button>
+    <button class="btn btn-text" type="button" data-go="close-info">关闭</button>
+  </div>`;
 }
 
 function chips(library) {
@@ -81,22 +124,45 @@ export function localRect(el, app) {
 export function overlayMarkup(game, base = "assets/") {
   if (game.phase === "home") {
     const level = game.meta.level || 1;
+    const daily = game.dailyChallenge();
+    const done = game.dailyFinishedToday();
     return `<div class="sheet home">
       <img class="key-art" src="${base}key-art.jpg" alt="">
       <p class="eyebrow">COLOR DROP</p>
       <h1>色彩坠落</h1>
       <p class="sub">点色 · 调色 · 抢在落地前</p>
-      <button class="btn btn-primary" type="button" data-go="play">继续第 ${level} 关</button>
-      <p class="tip"><img src="${base}coin.svg" alt=""> ${game.meta.coins || 0}</p>
+      <div class="home-actions">
+        <button class="btn btn-primary" type="button" data-go="play">继续第 ${level} 关</button>
+        <button class="btn btn-secondary" type="button" data-go="levels">关卡解锁</button>
+        <button class="btn btn-secondary${done ? " done" : ""}" type="button" data-go="daily">${done ? "再玩今日挑战" : "每日挑战"}</button>
+      </div>
+      <p class="daily-tag">${daily.title} · ${daily.sub}</p>
+      <p class="tip"><img src="${base}coin.svg" alt=""> ${game.meta.coins || 0}
+        <span class="skill-stock"><img src="${base}icon-lightning.svg" alt=""> ${game.meta.lightning || 0}</span>
+        <span class="skill-stock"><img src="${base}icon-magnet.svg" alt=""> ${game.meta.magnet || 0}</span>
+      </p>
+    </div>`;
+  }
+  if (game.phase === "levels") {
+    return `<div class="sheet levels">
+      <p class="eyebrow">LEVEL SELECT</p>
+      <h1>关卡解锁</h1>
+      <p class="sub">点关卡查看玩法，已解锁的可直接开打</p>
+      <div class="level-grid">${levelGrid(game, base)}</div>
+      <button class="btn btn-text" type="button" data-go="home">返回主页</button>
+      ${levelInfoModal(game, base)}
     </div>`;
   }
   if (game.phase === "intro") {
+    const daily = game.mode === "daily";
+    const need = game.config.comboNeed || 0;
+    const tier = game.config.speedTier || game.level;
     return `<div class="sheet">
-      <p class="eyebrow">LEVEL ${game.level}</p>
-      <h1>第 ${game.level} 关</h1>
-      <p class="sub">消除 ${game.config.target} 条色带 · 3 颗心</p>
+      <p class="eyebrow">${daily ? "DAILY" : `LEVEL ${game.level}`}</p>
+      <h1>${daily ? game.config.title : `第 ${game.level} 关`}</h1>
+      <p class="sub">消除 ${game.config.target} 条 · 速度档 ${daily ? "挑战" : tier} · 3 颗心${need ? ` · 连击 ${need} 保三星` : ""}</p>
       <div class="chips">${chips(game.config.library)}</div>
-      <p class="tip">${tip(game.level)}</p>
+      <p class="tip">${daily ? game.config.sub : tip(game.level)}</p>
       <button class="btn btn-primary" type="button" data-go="start">开始</button>
     </div>`;
   }
@@ -115,11 +181,14 @@ export function overlayMarkup(game, base = "assets/") {
   if (game.phase === "clear") {
     const stars = [1, 2, 3].map((star) => `<img class="star${star <= game.stars ? " on" : ""}" style="--d:${0.35 + star * 0.22}s" src="${base}star.svg" alt="">`).join("");
     const coins = Array.from({ length: 6 }, (_, i) => `<i style="--i:${i}"></i>`).join("");
+    const daily = game.mode === "daily";
+    const comboTip = game.comboBlocked ? `<p class="tip">连击未到 ${game.config.comboNeed}，第三颗星未解锁</p>` : "";
     return `<div class="sheet win">
       <img class="hero sm" src="${base}mascot-cheer.jpg" alt="">
-      <p class="eyebrow">LEVEL CLEAR</p>
-      <h1>过关</h1>
+      <p class="eyebrow">${daily ? "DAILY CLEAR" : "LEVEL CLEAR"}</p>
+      <h1>${daily ? "挑战完成" : "过关"}</h1>
       <div class="stars">${stars}</div>
+      ${comboTip}
       <ul class="stats">
         <li><span>用时</span><b>${clock(game.elapsed)}</b></li>
         <li><span>最高连击</span><b>${game.bestCombo}</b></li>
@@ -127,7 +196,7 @@ export function overlayMarkup(game, base = "assets/") {
         <li><span>本关得分</span><b data-score>0</b></li>
         <li class="reward"><span>奖励</span><b><img src="${base}coin.svg" alt=""> +${game.coinGain}<span class="coins">${coins}</span></b></li>
       </ul>
-      <button class="btn btn-primary" type="button" data-go="next">下一关</button>
+      <button class="btn btn-primary" type="button" data-go="${daily ? "home" : "next"}">${daily ? "返回主页" : "下一关"}</button>
       <button class="btn btn-text" type="button" data-go="home">返回</button>
     </div>`;
   }
@@ -151,6 +220,12 @@ export function createUI(game) {
   const overlay = document.getElementById("overlay");
   const palette = document.getElementById("palette");
   const cells = [...document.querySelectorAll("[data-cell]")];
+  const skillBtns = {
+    lightning: document.querySelector('[data-act="lightning"]'),
+    magnet: document.querySelector('[data-act="magnet"]'),
+    slow: document.querySelector('[data-act="slow"]'),
+    flip: document.querySelector('[data-act="flip"]'),
+  };
   const freezeBtn = document.querySelector('[data-act="freeze"]');
   const clearBtn = document.querySelector('[data-act="clear"]');
   const fill = document.getElementById("fill");
@@ -158,6 +233,8 @@ export function createUI(game) {
   const toast = document.getElementById("toast");
   const hand = document.getElementById("hand");
   const ice = document.getElementById("ice");
+  const bolt = document.getElementById("bolt");
+  const slowfx = document.getElementById("slowfx");
   const stage = document.getElementById("stage");
   const vignette = document.getElementById("vignette");
   const avatar = document.getElementById("avatar");
@@ -168,13 +245,29 @@ export function createUI(game) {
   let rollStart = 0;
 
   overlay.addEventListener("click", (event) => {
+    const levelBtn = event.target.closest("[data-level]");
+    if (levelBtn && game.phase === "levels" && !event.target.closest("[data-go]")) {
+      game.focusLevel(Number(levelBtn.dataset.level));
+      signature = "";
+      return;
+    }
     const action = event.target.closest("[data-go]")?.dataset.go;
     if (!action) return;
     if (action === "play") game.startLevel(game.meta.level || 1);
+    if (action === "levels") game.openLevels();
+    if (action === "daily") game.startDaily();
     if (action === "start") game.beginFromIntro();
     if (action === "resume") game.resume();
     if (action === "home") game.goHome();
-    if (action === "retry") game.startLevel(game.level);
+    if (action === "close-info") game.clearLevelFocus();
+    if (action === "play-level") {
+      const n = Number(event.target.closest("[data-go]")?.dataset.level);
+      if (n) game.startLevel(n);
+    }
+    if (action === "retry") {
+      if (game.mode === "daily") game.startDaily();
+      else game.startLevel(game.level);
+    }
     if (action === "next") game.startLevel(game.level + 1);
     signature = "";
   });
@@ -211,7 +304,16 @@ export function createUI(game) {
 
   function syncTools() {
     const quota = game.config?.items || { freeze: 0 };
-    freezeBtn.classList.toggle("gone", !game.config || quota.freeze <= 0);
+    for (const [key, btn] of Object.entries(skillBtns)) {
+      if (!btn) continue;
+      const stock = game.meta[key] || 0;
+      const used = !!game.skillUsed?.[key];
+      btn.querySelector("em").textContent = String(stock);
+      btn.classList.toggle("off", stock <= 0 || used);
+      btn.classList.toggle("used", used);
+      btn.classList.toggle("active", key === "slow" && game.slowMoLeft > 0);
+    }
+    freezeBtn.classList.toggle("gone", !game.config || quota.freeze <= 0 || game.phase === "home" || game.phase === "levels");
     freezeBtn.querySelector("em").textContent = String(game.items.freeze || 0);
     freezeBtn.classList.toggle("off", (game.items.freeze || 0) <= 0);
     freezeBtn.classList.toggle("active", game.freezeLeft > 0);
@@ -222,7 +324,7 @@ export function createUI(game) {
     const level = game.level || game.meta.level || 1;
     const target = game.config?.target || 10;
     const done = game.phase === "home" ? 0 : Math.min(game.progress || 0, target);
-    document.getElementById("levelPill").textContent = `第 ${level} 关`;
+    document.getElementById("levelPill").textContent = game.mode === "daily" && game.phase !== "home" ? "每日挑战" : `第 ${level} 关`;
     const doneNode = document.getElementById("done");
     if (doneNode.textContent !== String(done)) doneNode.textContent = String(done);
     document.getElementById("goal").textContent = `/${target}`;
@@ -244,10 +346,23 @@ export function createUI(game) {
 
   function syncOverlay(now) {
     const count = game.phase === "countdown" ? Math.max(1, Math.ceil(game.countT)) : "";
-    const next = [game.phase, game.level || "", game.meta.level, game.meta.coins, game.stars || "", count].join("|");
+    const focus = game.levelFocus ? `${game.levelFocus.level}-${game.levelFocus.locked ? 1 : 0}` : "";
+    const next = [
+      game.phase,
+      game.mode || "",
+      game.level || "",
+      game.meta.level,
+      game.meta.coins,
+      game.meta.lightning || 0,
+      game.meta.magnet || 0,
+      game.stars || "",
+      game.comboBlocked ? 1 : 0,
+      focus,
+      count,
+    ].join("|");
     overlay.classList.toggle("bare", game.phase === "countdown");
-    overlay.classList.toggle("dim", game.phase === "fail" || game.phase === "clear");
-    const shown = ["home", "intro", "countdown", "paused", "clear", "fail"].includes(game.phase);
+    overlay.classList.toggle("dim", game.phase === "fail" || game.phase === "clear" || game.phase === "levels");
+    const shown = ["home", "levels", "intro", "countdown", "paused", "clear", "fail"].includes(game.phase);
     overlay.hidden = !shown;
     if (!shown) {
       signature = next;
@@ -299,7 +414,7 @@ export function createUI(game) {
   }
 
   function sync(now = performance.now()) {
-    app.classList.toggle("is-home", game.phase === "home");
+    app.classList.toggle("is-home", game.phase === "home" || game.phase === "levels");
     stage.classList.toggle("dying", game.phase === "dying" || game.phase === "fail");
     syncHud();
     syncCells();
@@ -307,6 +422,9 @@ export function createUI(game) {
     syncTools();
     vignette.classList.toggle("on", !!game.danger && (game.phase === "playing" || game.phase === "paused"));
     ice.hidden = !(game.freezeLeft > 0 && game.phase === "playing");
+    bolt.hidden = !(game.boltFlash > 0 && (game.phase === "playing" || game.phase === "burst"));
+    slowfx.hidden = !(game.slowMoLeft > 0 && game.phase === "playing");
+    stage.classList.toggle("frenzy", game.frenzyLeft > 0 && game.phase === "playing");
     if (game.banner && (game.phase === "playing" || game.phase === "burst")) {
       if (banner.hidden || banner.dataset.id !== game.banner.id) {
         banner.dataset.id = game.banner.id;

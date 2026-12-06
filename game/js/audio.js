@@ -91,6 +91,20 @@ export function play(name, arg = 0) {
     tone(1568, 0.3, "sine", now, 0.025);
     tone(2093, 0.3, "sine", now + 0.05, 0.02);
   }
+  if (name === "lightning") {
+    noise(0.22, now, 0.16, 1800);
+    tone(880, 0.08, "sawtooth", now, 0.05, 220);
+    tone(1320, 0.12, "triangle", now + 0.05, 0.04);
+    tone(1760, 0.18, "sine", now + 0.1, 0.03);
+  }
+  if (name === "magnet") {
+    tone(640, 0.1, "sine", now, 0.04, 880);
+    tone(990, 0.12, "triangle", now + 0.08, 0.035);
+  }
+  if (name === "flip") {
+    tone(520, 0.1, "triangle", now, 0.04, 780);
+    tone(780, 0.12, "triangle", now + 0.08, 0.04, 520);
+  }
   if (name === "event") {
     tone(784, 0.1, "square", now, 0.02);
     tone(1046, 0.16, "square", now + 0.1, 0.02);

@@ -20,7 +20,7 @@
           <img src="assets/heart.svg" alt=""><img src="assets/heart.svg" alt=""><img src="assets/heart.svg" alt="">
         </div>
         <div class="progress-box" id="progressBox">
-          <div class="progress-num"><b id="done">0</b><span id="goal">/10</span></div>
+          <div class="progress-num"><b id="done">0</b><span id="goal">/5</span></div>
           <div class="track"><i id="fill"></i></div>
         </div>
         <button class="icon-btn" id="pauseBtn" type="button" aria-label="暂停">
@@ -32,10 +32,26 @@
         <div id="vignette" class="vignette"></div>
         <div id="hurt" class="hurt"></div>
         <div id="ice" class="ice" hidden></div>
+        <div id="bolt" class="bolt" hidden></div>
+        <div id="slowfx" class="slowfx" hidden></div>
         <div id="banner" class="banner" hidden></div>
         <div id="toast" class="toast" hidden></div>
       </div>
       <section class="tray" id="tray">
+        <div class="row skills-row" id="skills">
+          <button class="tool" type="button" data-act="lightning" aria-label="闪电">
+            <img src="assets/icon-lightning.svg" alt=""><em>0</em>
+          </button>
+          <button class="tool" type="button" data-act="magnet" aria-label="磁力">
+            <img src="assets/icon-magnet.svg" alt=""><em>0</em>
+          </button>
+          <button class="tool" type="button" data-act="slow" aria-label="慢动作">
+            <img src="assets/icon-slow.svg" alt=""><em>0</em>
+          </button>
+          <button class="tool" type="button" data-act="flip" aria-label="翻面">
+            <img src="assets/icon-flip.svg" alt=""><em>0</em>
+          </button>
+        </div>
         <div class="row board-row">
           <button class="tool gone" type="button" data-act="freeze" aria-label="冻结">
             <img src="assets/icon-freeze.svg" alt=""><em>0</em>
