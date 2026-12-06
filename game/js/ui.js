@@ -359,7 +359,9 @@ export function createUI(game) {
       button.classList.toggle("deny", !!(hover && hover.index === index && !hover.ok && !hover.same));
       button.classList.toggle("incoming", !!(hover && hover.ok && hover.target === index));
       const lucky = game.lucky && game.lucky.left > 0 && slot.id === game.lucky.color;
+      const tide = game.tide && game.tide.barsLeft > 0 && slot.id === game.tide.color;
       button.classList.toggle("gold", !!lucky);
+      button.classList.toggle("tide", !!tide);
     });
   }
 
@@ -380,7 +382,12 @@ export function createUI(game) {
       btn.querySelector("em").textContent = String(stock);
       btn.classList.toggle("off", stock <= 0 || spent);
       btn.classList.toggle("used", spent);
-      btn.classList.toggle("active", (key === "slow" && game.slowMoLeft > 0) || (key === "expand" && used > 0 && !spent));
+      btn.classList.toggle(
+        "active",
+        (key === "slow" && game.slowMoLeft > 0)
+          || (key === "expand" && used > 0 && !spent)
+          || (key === "tide" && game.tide && game.tide.barsLeft > 0),
+      );
     }
     freezeBtn.classList.toggle("gone", !game.config || quota.freeze <= 0 || game.phase === "home" || game.phase === "levels" || game.phase === "shop");
     freezeBtn.querySelector("em").textContent = String(game.items.freeze || 0);

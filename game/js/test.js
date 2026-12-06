@@ -10,6 +10,7 @@ import {
   makeRng,
   mixColor,
   pickTarget,
+  pickTideColor,
   prefixFits,
   rowMatches,
   scoreFor,
@@ -302,6 +303,26 @@ export function runTests() {
     assert(game.useMixer().ok && green.count === Math.min(4, before + 2));
     const ad = game.watchAdForItem("lightning");
     assert(!ad.ok && ad.pendingAd);
+  });
+
+  test("mono tide biases bars toward one mixed color and can be started by item", () => {
+    const library = getLevel(5).library;
+    const color = pickTideColor(library, makeRng(3));
+    assert(color === "green" || color === "purple" || color === "black");
+    let prev = null;
+    for (let i = 0; i < 8; i += 1) {
+      const seq = makeBarSequence(library, prev, makeRng(20 + i), { tide: color });
+      assert(seq.filter((item) => item === color).length >= 2);
+      prev = seq;
+    }
+    const game = playing(5);
+    game.meta.tide = 1;
+    game.skillUsed.tide = 0;
+    game.spawnAcc = -99;
+    assert(game.useTide().ok && game.tide && game.tide.barsLeft === 5);
+    const first = game.spawnBar();
+    assert(first.colors.filter((item) => item === game.tide.color).length >= 2);
+    assert(!game.useTide().ok);
   });
 
   test("magnet fills the next correct color, expand raises mix cap thrice", () => {

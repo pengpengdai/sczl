@@ -65,6 +65,14 @@ export const ITEMS = {
     tag: "扩容",
     maxUsesPerRound: 3,
   },
+  tide: {
+    id: "tide",
+    name: "单色潮",
+    desc: "手动开启后，接下来几条色带大量出现同一种间色",
+    price: 88,
+    icon: "icon-tide.svg",
+    tag: "浪潮",
+  },
 };
 
 export const ITEM_KEYS = Object.keys(ITEMS);

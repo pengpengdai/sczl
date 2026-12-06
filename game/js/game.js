@@ -11,6 +11,7 @@ import {
   layoutView,
   makeBarSequence,
   pickTarget,
+  pickTideColor,
   recipeText,
   rollEvent,
   scoreFor,
@@ -22,6 +23,7 @@ const EVENTS = {
   lucky: { title: "幸运色", sub: "含这个颜色的色带，进度 +2" },
   eraser: { title: "天降橡皮擦", sub: "最危险的那条色带被擦掉了" },
   rage: { title: "狂暴模式", sub: "场上叠满三条时，得分 ×2" },
+  tide: { title: "单色潮", sub: "同一种间色大量涌来" },
 };
 
 function blankBoard() {
@@ -143,6 +145,8 @@ export class Game {
     this.eventFired = false;
     this.rage = false;
     this.lucky = null;
+    this.tide = null;
+    this.tideChanceFired = false;
     this.banner = null;
     this.toastMsg = "";
     this.toastT = 0;
@@ -429,12 +433,20 @@ export class Game {
   }
 
   spawnBar() {
-    const colors = makeBarSequence(this.config.library, this.prevColors, this.rng);
+    const tideColor = this.tide && this.tide.barsLeft > 0 ? this.tide.color : null;
+    const colors = makeBarSequence(this.config.library, this.prevColors, this.rng, tideColor ? { tide: tideColor } : {});
     this.prevColors = colors.slice();
+    if (this.tide && this.tide.barsLeft > 0) {
+      this.tide.barsLeft -= 1;
+      if (this.tide.barsLeft <= 0) {
+        this.tide = null;
+        this.toast("单色潮过去了", 1.4);
+      }
+    }
     const hold = this.mode === "story" && this.level === 1 && !this.tutorialDone;
     const bar = { id: ++this.uid, colors, y: hold ? 80 : -8, hold };
     this.bars.push(bar);
-    this.emit("spawn", { id: bar.id });
+    this.emit("spawn", { id: bar.id, tide: !!tideColor });
     return bar;
   }
 
@@ -686,9 +698,35 @@ export class Game {
   }
 
   maybeEvent() {
+    this.maybeRandomTide();
     if (this.mode === "daily" || this.eventFired || this.level < 4) return;
     if (this.progress / this.config.target < 0.6) return;
     this.triggerEvent();
+  }
+
+  maybeRandomTide() {
+    if (this.mode === "daily" || this.tide || this.tideChanceFired) return;
+    if (this.level < 2 && this.mode === "story") return;
+    const ratio = this.progress / this.config.target;
+    if (ratio < 0.5 || ratio > 0.7) return;
+    if (this.rng() >= 0.1) return;
+    if (this.startTide()) this.tideChanceFired = true;
+  }
+
+  startTide(forcedColor) {
+    if (this.tide) return false;
+    const color = forcedColor || pickTideColor(this.config.library, this.rng);
+    if (!color) return false;
+    this.tide = { color, barsLeft: 5 };
+    this.banner = {
+      id: "tide",
+      title: EVENTS.tide.title,
+      sub: `${COLORS[color].name}色潮汐来袭 · 接下来几条色带`,
+      t: 2.6,
+      color,
+    };
+    this.emit("tide", { color, barsLeft: 5 });
+    return true;
   }
 
   triggerEvent(forced) {
@@ -727,6 +765,7 @@ export class Game {
     if (action === "rewind") return this.useRewind();
     if (action === "blast") return this.useBlast();
     if (action === "mixer") return this.useMixer();
+    if (action === "tide") return this.useTide();
     if (action === "clear") return this.clearBoard();
     return this.fail("", true);
   }
@@ -883,6 +922,21 @@ export class Game {
     this.emit("mixer", { gained });
     this.toast(gained ? `调色壶补给 +${gained}` : "间色已经满了", 1.8);
     return { ok: true, gained };
+  }
+
+  useTide() {
+    if (this.phase !== "playing") return this.fail("", true);
+    if (this.tide) return this.fail("单色潮进行中");
+    if (!pickTideColor(this.config.library, this.rng)) return this.fail("本关没有间色，掀不起潮");
+    const spent = this.spendSkill("tide");
+    if (!spent.ok) return spent;
+    if (!this.startTide()) {
+      this.meta.tide += 1;
+      this.skillUsed.tide = Math.max(0, (this.skillUsed.tide || 1) - 1);
+      this.onMeta(this.meta);
+      return this.fail("单色潮发动失败");
+    }
+    return { ok: true, color: this.tide.color };
   }
 
   finishClear() {

@@ -87,7 +87,7 @@ export function levelGuide(level) {
   if (content.items.rainbow > 0) lines.push(`本关万能色 ×${content.items.rainbow}`);
   const need = comboNeedFor(n);
   if (need > 0) lines.push(`想拿三星：最高连击至少 ${need}`);
-  lines.push("上方道具可左右滑动，扩容瓶能提高间色上限");
+  lines.push("上方道具可左右滑动；单色潮会让某种间色集中出现");
   return {
     level: n,
     title: `第 ${n} 关`,
@@ -269,6 +269,12 @@ export function rollEvent(rng) {
   return "rage";
 }
 
+export function pickTideColor(library, rng) {
+  const mixed = library.filter((id) => !isPrimary(id));
+  if (!mixed.length) return null;
+  return mixed[Math.floor(rng() * mixed.length)];
+}
+
 export function makeRng(seed) {
   let state = seed >>> 0 || 1;
   return () => {
@@ -312,32 +318,44 @@ function overlapKinds(seq, prev) {
   return count;
 }
 
-function sequenceOk(seq, prev, synth) {
+function sequenceOk(seq, prev, synth, tide = null) {
   for (let i = 0; i < 3; i += 1) {
     if (seq[i] === seq[i + 1] && seq[i] === seq[i + 2]) return false;
   }
   if (seq.every((color) => color === seq[0])) return false;
   const used = seq.filter((color) => synth.has(color)).length;
-  if (used > 2) return false;
+  const maxSynth = tide ? 3 : 2;
+  if (used > maxSynth) return false;
+  if (tide) {
+    const tideCount = seq.filter((color) => color === tide).length;
+    if (tideCount < 2) return false;
+  }
   if (prev && seq.every((color, index) => color === prev[index])) return false;
   return true;
 }
 
-function fallback(library, prev) {
+function fallback(library, prev, tide = null) {
+  if (tide && library.includes(tide)) {
+    const seq = [tide, library[0], tide, library[Math.min(1, library.length - 1)], tide];
+    if (seq[0] === seq[1]) seq[1] = library.find((id) => id !== tide) || library[0];
+    return seq;
+  }
   const seq = [];
   for (let i = 0; i < 5; i += 1) seq.push(library[i % Math.min(3, library.length)]);
   if (prev && seq.every((color, index) => color === prev[index]) && library.length > 1) seq[4] = library[1];
   return seq;
 }
 
-export function makeBarSequence(library, prev, rng) {
+export function makeBarSequence(library, prev, rng, opts = {}) {
+  const tide = opts.tide && library.includes(opts.tide) ? opts.tide : null;
   const synth = new Set(library.filter((id) => !isPrimary(id)));
   let loose = null;
   for (let attempt = 0; attempt < 60; attempt += 1) {
     const seq = [];
     for (let i = 0; i < 5; i += 1) {
       let pool = library;
-      if (prev && rng() < 0.6) {
+      if (tide && rng() < 0.62) pool = [tide];
+      else if (prev && rng() < 0.6) {
         const shared = [...new Set(prev)].filter((color) => library.includes(color));
         if (shared.length) pool = shared;
       }
@@ -348,7 +366,8 @@ export function makeBarSequence(library, prev, rng) {
       }
       seq.push(color);
     }
-    if (!sequenceOk(seq, prev, synth)) continue;
+    if (!sequenceOk(seq, prev, synth, tide)) continue;
+    if (tide) return seq;
     const share = prev ? overlapKinds(seq, prev) : 2;
     if (prev && (share < 2 || share > 3) && attempt < 40) {
       loose = seq;
@@ -356,5 +375,5 @@ export function makeBarSequence(library, prev, rng) {
     }
     return seq;
   }
-  return loose || fallback(library, prev);
+  return loose || fallback(library, prev, tide);
 }

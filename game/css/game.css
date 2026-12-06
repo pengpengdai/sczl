@@ -343,6 +343,10 @@ body.play #app.is-home .skills-row { opacity: .35; pointer-events: none; }
 .swatch.incoming { animation: incoming .5s ease-in-out infinite; }
 @keyframes incoming { 50% { transform: scale(1.12); box-shadow: 0 0 0 3px #fff, 0 0 18px var(--c); } }
 .swatch.gold { box-shadow: 0 0 0 3px var(--gold), 0 3px 0 #6a4a00; }
+.swatch.tide {
+  box-shadow: 0 0 0 3px #3ed07a, 0 0 16px rgba(62, 208, 122, .35);
+  animation: incoming .7s ease-in-out infinite;
+}
 .swatch.rainbow { background: linear-gradient(180deg, #3a3048, #241c30); box-shadow: 0 3px 0 #120d18, inset 0 1px 0 rgba(255, 255, 255, .12); }
 .swatch.mix.empty {
   background: rgba(255, 255, 255, .05);

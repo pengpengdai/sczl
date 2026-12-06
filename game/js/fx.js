@@ -361,7 +361,7 @@ export function createFx(game, audio) {
     if (event.type === "erase") onErase(event);
     if (event.type === "lightning") onLightning(event);
     if (event.type === "magnet") audio.play("magnet");
-    if (event.type === "slow" || event.type === "frenzy" || event.type === "mixer" || event.type === "heart" || event.type === "expand") {
+    if (event.type === "slow" || event.type === "frenzy" || event.type === "mixer" || event.type === "heart" || event.type === "expand" || event.type === "tide") {
       audio.play("event");
     }
     if (event.type === "rewind") audio.play("flip");
