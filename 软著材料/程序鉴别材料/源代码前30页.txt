@@ -1,0 +1,1649 @@
+【程序鉴别材料（前30页）】第 1 页 / 共 97 页
+软件名称：色彩坠落网页益智游戏软件 V1.0
+------------------------------------------------------------
+01|// ===== FILE: js/main.js =====
+02|import { Game } from "./game.js";
+03|import { createFx } from "./fx.js";
+04|import { bindInput } from "./input.js";
+05|import { play, unlock } from "./audio.js";
+06|import { draw, preloadArt } from "./render.js";
+07|import { runTests } from "./test.js";
+08|import { createUI } from "./ui.js";
+09|
+10|const STORE = "colordrop-v2";
+11|
+12|function loadMeta() {
+13|  try {
+14|    const raw = localStorage.getItem(STORE);
+15|    if (!raw) return null;
+16|    const meta = JSON.parse(raw);
+17|    if (!meta || typeof meta.level !== "number") return null;
+18|    return meta;
+19|  } catch {
+20|    return null;
+21|  }
+22|}
+23|
+24|const params = new URLSearchParams(location.search);
+25|const game = new Game({
+26|  meta: loadMeta() || undefined,
+27|  onMeta: (meta) => localStorage.setItem(STORE, JSON.stringify(meta)),
+28|});
+29|const fx = createFx(game, { play });
+30|window.game = game;
+31|window.fx = fx;
+32|
+33|preloadArt();
+34|const canvas = document.getElementById("view");
+35|const ctx = canvas.getContext("2d");
+36|const ui = createUI(game);
+37|bindInput(game, { unlock });
+38|
+39|document.getElementById("pauseBtn").addEventListener("click", () => {
+40|  unlock();
+41|  if (game.phase === "playing") game.pause(false);
+42|});
+43|
+44|window.addEventListener("keydown", (event) => {
+45|  if (event.key !== "Escape") return;
+46|  if (game.phase === "playing") game.pause(false);
+47|  else if (game.phase === "paused") game.resume();
+48|});
+49|
+50|let hiddenAt = 0;
+
+
+【程序鉴别材料（前30页）】第 2 页 / 共 97 页
+软件名称：色彩坠落网页益智游戏软件 V1.0
+------------------------------------------------------------
+01|document.addEventListener("visibilitychange", () => {
+02|  if (document.hidden) hiddenAt = performance.now();
+03|  else if (game.phase === "playing" && performance.now() - hiddenAt > 3000) game.pause(true);
+04|});
+05|
+06|function fit() {
+07|  const scale = Math.min(window.innerWidth / 375, window.innerHeight / 812);
+08|  document.documentElement.style.setProperty("--s", String(Math.max(0.45, scale)));
+09|}
+10|fit();
+11|window.addEventListener("resize", fit);
+12|
+13|if (params.get("test") === "1") {
+14|  const results = runTests();
+15|  const bad = results.filter((result) => !result.ok);
+16|  const log = document.getElementById("tests");
+17|  log.hidden = false;
+18|  log.className = bad.length ? "bad" : "";
+19|  log.textContent = bad.length
+20|    ? bad.map((result) => `${result.name}\n${result.error}`).join("\n\n")
+21|    : `${results.length} tests passed`;
+22|}
+23|
+24|let last = performance.now();
+25|function frame(now) {
+26|  const dt = Math.min(0.05, (now - last) / 1000);
+27|  last = now;
+28|  const width = canvas.clientWidth;
+29|  const height = canvas.clientHeight;
+30|  if (width > 0 && height > 0) {
+31|    const scale = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--s")) || 1;
+32|    const dpr = window.devicePixelRatio || 1;
+33|    const bufferW = Math.max(1, Math.round(width * scale * dpr));
+34|    const bufferH = Math.max(1, Math.round(height * scale * dpr));
+35|    if (canvas.width !== bufferW || canvas.height !== bufferH) {
+36|      canvas.width = bufferW;
+37|      canvas.height = bufferH;
+38|    }
+39|    ctx.setTransform(bufferW / width, 0, 0, bufferH / height, 0, 0);
+40|    game.setViewport(width, height);
+41|  }
+42|  const paused = game.phase === "paused";
+43|  game.step(dt);
+44|  if (!paused) fx.tick(dt);
+45|  if (width > 0 && height > 0) draw(ctx, game, fx, fx.state.time);
+46|  ui.sync(now);
+47|  requestAnimationFrame(frame);
+48|}
+49|requestAnimationFrame(frame);
+50|
+
+
+【程序鉴别材料（前30页）】第 3 页 / 共 97 页
+软件名称：色彩坠落网页益智游戏软件 V1.0
+------------------------------------------------------------
+01|
+02|// ===== FILE: js/game.js =====
+03|import {
+04|  COLORS,
+05|  MIX_CAP,
+06|  RAINBOW_PER_ROW,
+07|  canMix,
+08|  comboTitle,
+09|  crossedDeath,
+10|  getDailyChallenge,
+11|  getLevel,
+12|  isPrimary,
+13|  layoutView,
+14|  makeBarSequence,
+15|  pickTarget,
+16|  pickTideColor,
+17|  recipeText,
+18|  rollEvent,
+19|  scoreFor,
+20|  starCount,
+21|} from "./levels.js";
+22|import { DAILY_GIFT, ITEM_KEYS, ITEMS, canAfford, maxUsesPerRound } from "./shop.js";
+23|
+24|const EVENTS = {
+25|  lucky: { title: "幸运色", sub: "含这个颜色的色带，进度 +2" },
+26|  eraser: { title: "天降橡皮擦", sub: "最危险的那条色带被擦掉了" },
+27|  rage: { title: "狂暴模式", sub: "场上叠满三条时，得分 ×2" },
+28|  tide: { title: "单色潮", sub: "同一种间色大量涌来" },
+29|};
+30|
+31|function blankBoard() {
+32|  return [null, null, null, null, null];
+33|}
+34|
+35|function snapshot(bar) {
+36|  return { id: bar.id, colors: bar.colors.slice(), y: bar.y };
+37|}
+38|
+39|export class Game {
+40|  constructor(opts = {}) {
+41|    this.rng = opts.rng || Math.random;
+42|    this.onMeta = opts.onMeta || (() => {});
+43|    this.meta = opts.meta || { level: 1, stars: {}, coins: 0, best: {}, hints: {}, dailyDone: {} };
+44|    this.meta.stars ||= {};
+45|    this.meta.best ||= {};
+46|    this.meta.hints ||= {};
+47|    this.meta.dailyDone ||= {};
+48|    for (const key of ITEM_KEYS) this.meta[key] ||= 0;
+49|    if (!this.meta.level) this.meta.level = 1;
+50|    this.skillUsed = Object.fromEntries(ITEM_KEYS.map((key) => [key, 0]));
+
+
+【程序鉴别材料（前30页）】第 4 页 / 共 97 页
+软件名称：色彩坠落网页益智游戏软件 V1.0
+------------------------------------------------------------
+01|    this.shopToast = "";
+02|    this.shopFlash = null;
+03|    this.boltFlash = 0;
+04|    this.mode = "story";
+05|    this.frenzyLeft = 0;
+06|    this.slowMoLeft = 0;
+07|    this.claimDailySkills();
+08|    this.viewW = 375;
+09|    this.viewH = 640;
+10|    this.layout = layoutView(this.viewW, this.viewH);
+11|    this.phase = "home";
+12|    this.levelFocus = null;
+13|    this.palette = [];
+14|    this.board = blankBoard();
+15|    this.bars = [];
+16|    this.items = { rainbow: 0, freeze: 0 };
+17|    this.lives = 3;
+18|    this.lock = null;
+19|    this.hover = null;
+20|    this.banner = null;
+21|    this.toastMsg = "";
+22|    this.toastT = 0;
+23|    this.uid = 1;
+24|    this.mood = "idle";
+25|    this.events = [];
+26|    this.slowT = 0;
+27|  }
+28|
+29|  emit(type, data = {}) {
+30|    this.events.push({ type, ...data });
+31|    if (this.events.length > 80) this.events.shift();
+32|  }
+33|
+34|  drainEvents() {
+35|    const list = this.events;
+36|    this.events = [];
+37|    return list;
+38|  }
+39|
+40|  setViewport(w, h) {
+41|    if (w < 10 || h < 10) return;
+42|    this.viewW = w;
+43|    this.viewH = h;
+44|    this.layout = layoutView(w, h);
+45|  }
+46|
+47|  toast(message, seconds = 1.6) {
+48|    this.toastMsg = message;
+49|    this.toastT = seconds;
+50|  }
+
+
+【程序鉴别材料（前30页）】第 5 页 / 共 97 页
+软件名称：色彩坠落网页益智游戏软件 V1.0
+------------------------------------------------------------
+01|
+02|  fail(reason, silent = false) {
+03|    if (!silent && reason) this.toast(reason);
+04|    return { ok: false, reason, silent };
+05|  }
+06|
+07|  startLevel(n) {
+08|    this.mode = "story";
+09|    this.beginRun(getLevel(n));
+10|  }
+11|
+12|  startDaily() {
+13|    this.mode = "daily";
+14|    this.beginRun(getDailyChallenge(this.todayKey()));
+15|  }
+16|
+17|  beginRun(config) {
+18|    this.config = config;
+19|    this.level = config.level;
+20|    this.phase = "intro";
+21|    this.introT = 2.5;
+22|    this.countT = 0;
+23|    this.progress = 0;
+24|    this.score = 0;
+25|    this.combo = 0;
+26|    this.bestCombo = 0;
+27|    this.lastClearAt = -99;
+28|    this.elapsed = 0;
+29|    this.board = blankBoard();
+30|    this.palette = config.library.map((id) => ({
+31|      id,
+32|      primary: isPrimary(id),
+33|      count: isPrimary(id) ? Infinity : 0,
+34|    }));
+35|    this.items = { ...config.items };
+36|    this.lives = config.lives;
+37|    this.freezeLeft = 0;
+38|    this.skillUsed = Object.fromEntries(ITEM_KEYS.map((key) => [key, 0]));
+39|    this.boltFlash = 0;
+40|    this.frenzyLeft = 0;
+41|    this.slowMoLeft = 0;
+42|    this.bars = [];
+43|    this.lock = null;
+44|    this.spawnAcc = 0;
+45|    this.claimDailySkills();
+46|    this.prevColors = null;
+47|    this.eventFired = false;
+48|    this.rage = false;
+49|    this.lucky = null;
+50|    this.tide = null;
+
+
+【程序鉴别材料（前30页）】第 6 页 / 共 97 页
+软件名称：色彩坠落网页益智游戏软件 V1.0
+------------------------------------------------------------
+01|    this.tideChanceFired = false;
+02|    this.banner = null;
+03|    this.toastMsg = "";
+04|    this.toastT = 0;
+05|    this.tutorialDone = this.mode === "daily" || config.level !== 1;
+06|    this.tutorialPlaced = this.tutorialDone;
+07|    this.mixedOnce = false;
+08|    this.residual = 0;
+09|    this.failReason = "";
+10|    this.hover = null;
+11|    this.danger = false;
+12|    this.mood = "idle";
+13|    this.cheerT = 0;
+14|    this.hurtT = 0;
+15|    this.slowT = 0;
+16|    this.stars = 0;
+17|    this.coinGain = 0;
+18|    this.clearBonus = 0;
+19|    this.itemLeft = 0;
+20|    this.lastClear = null;
+21|    this.burstT = 0;
+22|    this.failT = 0;
+23|    this.events = [];
+24|    this.setViewport(this.viewW, this.viewH);
+25|    this.emit("level");
+26|  }
+27|
+28|  beginFromIntro() {
+29|    if (this.phase !== "intro") return;
+30|    if (this.mode === "story" && this.level === 1) {
+31|      this.phase = "countdown";
+32|      this.countT = 3;
+33|      return;
+34|    }
+35|    this.enterPlaying();
+36|  }
+37|
+38|  enterPlaying() {
+39|    if (this.phase === "playing") return;
+40|    this.phase = "playing";
+41|    this.spawnAcc = 0;
+42|    if (this.bars.length === 0) this.spawnBar();
+43|    this.showHint();
+44|  }
+45|
+46|  showHint() {
+47|    const hints = this.meta.hints;
+48|    if (this.mode === "daily") {
+49|      this.toast(this.config.sub || "完成今日挑战", 3.2);
+50|      return;
+
+
+【程序鉴别材料（前30页）】第 7 页 / 共 97 页
+软件名称：色彩坠落网页益智游戏软件 V1.0
+------------------------------------------------------------
+01|    }
+02|    if (this.level === 1 && !hints.l1) this.toast("点颜色，按色带顺序填满 5 格", 3);
+03|    else if (!hints.skills) {
+04|      hints.skills = true;
+05|      this.toast("上方可滑动使用道具，每关每种只用一次", 3.4);
+06|      this.onMeta(this.meta);
+07|    }
+08|    if (this.level === 2 && !hints.mix) {
+09|      hints.mix = true;
+10|      this.toast("把黄拖到蓝上，调出 2 个绿", 3.2);
+11|      this.onMeta(this.meta);
+12|    }
+13|    if (this.level === 3 && !hints.item) {
+14|      hints.item = true;
+15|      this.toast("左边冻结色带 3 秒，紫色 = 红 + 蓝", 3.2);
+16|      this.onMeta(this.meta);
+17|    }
+18|    if (this.level === 4 && !hints.event) {
+19|      hints.event = true;
+20|      this.toast("进度过六成，会来一次随机事件", 3.2);
+21|      this.onMeta(this.meta);
+22|    }
+23|    if (this.level === 5 && !hints.black) {
+24|      hints.black = true;
+25|      this.toast("黑色 = 绿 + 红，或 紫 + 黄", 3.2);
+26|      this.onMeta(this.meta);
+27|    }
+28|  }
+29|
+30|  pause(fromHide = false) {
+31|    if (this.phase !== "playing") return;
+32|    this.phase = "paused";
+33|    this.resumeCountdown = fromHide;
+34|  }
+35|
+36|  resume() {
+37|    if (this.phase !== "paused") return;
+38|    if (this.resumeCountdown) {
+39|      this.phase = "countdown";
+40|      this.countT = 3;
+41|      this.resumeCountdown = false;
+42|      return;
+43|    }
+44|    this.phase = "playing";
+45|  }
+46|
+47|  goHome() {
+48|    this.phase = "home";
+49|    this.mode = "story";
+50|    this.levelFocus = null;
+
+
+【程序鉴别材料（前30页）】第 8 页 / 共 97 页
+软件名称：色彩坠落网页益智游戏软件 V1.0
+------------------------------------------------------------
+01|    this.banner = null;
+02|    this.toastMsg = "";
+03|    this.shopToast = "";
+04|    this.shopFlash = null;
+05|    this.hover = null;
+06|    this.bars = [];
+07|    this.board = blankBoard();
+08|    this.lock = null;
+09|    this.frenzyLeft = 0;
+10|    this.slowMoLeft = 0;
+11|    this.claimDailySkills();
+12|  }
+13|
+14|  openLevels() {
+15|    this.phase = "levels";
+16|    this.mode = "story";
+17|    this.levelFocus = null;
+18|    this.banner = null;
+19|    this.toastMsg = "";
+20|    this.shopToast = "";
+21|    this.shopFlash = null;
+22|    this.hover = null;
+23|    this.bars = [];
+24|    this.board = blankBoard();
+25|    this.lock = null;
+26|  }
+27|
+28|  openShop() {
+29|    this.phase = "shop";
+30|    this.mode = "story";
+31|    this.levelFocus = null;
+32|    this.banner = null;
+33|    this.toastMsg = "";
+34|    this.shopToast = "";
+35|    this.shopFlash = null;
+36|    this.hover = null;
+37|    this.bars = [];
+38|    this.board = blankBoard();
+39|    this.lock = null;
+40|    this.claimDailySkills();
+41|  }
+42|
+43|  clearShopFlash() {
+44|    this.shopFlash = null;
+45|    this.shopToast = "";
+46|  }
+47|
+48|  showShopFlash({ kind = "ok", title, sub = "", icon = "coin.svg", key = "" }) {
+49|    this.shopFlash = { kind, title, sub, icon, key };
+50|    this.shopToast = title;
+
+
+【程序鉴别材料（前30页）】第 9 页 / 共 97 页
+软件名称：色彩坠落网页益智游戏软件 V1.0
+------------------------------------------------------------
+01|  }
+02|
+03|  unlockedLevel() {
+04|    return Math.max(1, this.meta.level || 1);
+05|  }
+06|
+07|  isLevelUnlocked(n) {
+08|    return (n | 0) >= 1 && (n | 0) <= this.unlockedLevel();
+09|  }
+10|
+11|  focusLevel(n) {
+12|    const level = Math.max(1, n | 0);
+13|    this.levelFocus = {
+14|      level,
+15|      locked: !this.isLevelUnlocked(level),
+16|    };
+17|  }
+18|
+19|  clearLevelFocus() {
+20|    this.levelFocus = null;
+21|  }
+22|
+23|  todayKey() {
+24|    const d = new Date();
+25|    const m = String(d.getMonth() + 1).padStart(2, "0");
+26|    const day = String(d.getDate()).padStart(2, "0");
+27|    return `${d.getFullYear()}-${m}-${day}`;
+28|  }
+29|
+30|  dailyChallenge() {
+31|    return getDailyChallenge(this.todayKey());
+32|  }
+33|
+34|  dailyFinishedToday() {
+35|    return !!this.meta.dailyDone?.[this.todayKey()];
+36|  }
+37|
+38|  claimDailySkills() {
+39|    const today = this.todayKey();
+40|    if (this.meta.skillDay === today) return false;
+41|    this.meta.skillDay = today;
+42|    for (const key of DAILY_GIFT) {
+43|      this.meta[key] = (this.meta[key] || 0) + 1;
+44|    }
+45|    this.onMeta(this.meta);
+46|    return true;
+47|  }
+48|
+49|  grantSkill(key, count = 1) {
+50|    if (!ITEM_KEYS.includes(key)) return 0;
+
+
+【程序鉴别材料（前30页）】第 10 页 / 共 97 页
+软件名称：色彩坠落网页益智游戏软件 V1.0
+------------------------------------------------------------
+01|    this.meta[key] = Math.max(0, (this.meta[key] || 0) + count);
+02|    this.onMeta(this.meta);
+03|    return this.meta[key];
+04|  }
+05|
+06|  buyItem(key) {
+07|    const item = ITEMS[key];
+08|    if (!item) return this.fail("未知道具");
+09|    if (!canAfford(this.meta, key)) {
+10|      this.showShopFlash({
+11|        kind: "err",
+12|        title: "金币不够啦",
+13|        sub: `购买 ${item.name} 还需要 ${Math.max(0, item.price - (this.meta.coins || 0))} 金币`,
+14|        icon: "coin.svg",
+15|        key,
+16|      });
+17|      return { ok: false, reason: "金币不够啦" };
+18|    }
+19|    this.meta.coins -= item.price;
+20|    this.meta[key] = (this.meta[key] || 0) + 1;
+21|    this.onMeta(this.meta);
+22|    this.showShopFlash({
+23|      kind: "ok",
+24|      title: "购买成功",
+25|      sub: `${item.name} ×1 已入背包，当前库存 ${this.meta[key]}`,
+26|      icon: item.icon,
+27|      key,
+28|    });
+29|    this.emit("shop-buy", { key, via: "coins" });
+30|    return { ok: true, key, stock: this.meta[key] };
+31|  }
+32|
+33|  watchAdForItem(key) {
+34|    const item = ITEMS[key];
+35|    if (!item) return this.fail("未知道具");
+36|    // TODO: wire rewarded ad SDK, then call grantSkill(key, 1) on success.
+37|    this.showShopFlash({
+38|      kind: "ad",
+39|      title: "广告即将开放",
+40|      sub: `看完广告可免费领取 ${item.name}`,
+41|      icon: item.icon,
+42|      key,
+43|    });
+44|    return { ok: false, pendingAd: true, skill: key };
+45|  }
+46|
+47|  mixCap() {
+48|    return MIX_CAP + Math.min(3, this.skillUsed.expand || 0);
+49|  }
+50|
+
+
+【程序鉴别材料（前30页）】第 11 页 / 共 97 页
+软件名称：色彩坠落网页益智游戏软件 V1.0
+------------------------------------------------------------
+01|  spendSkill(key) {
+02|    if (!ITEM_KEYS.includes(key)) return this.fail("", true);
+03|    const used = this.skillUsed[key] || 0;
+04|    const limit = maxUsesPerRound(key);
+05|    if (used >= limit) {
+06|      return this.fail(limit > 1 ? `本关${ITEMS[key].name}已达上限` : `本关已用过${ITEMS[key].name}`);
+07|    }
+08|    if ((this.meta[key] || 0) <= 0) return this.fail("道具不足，去道具店购买");
+09|    this.meta[key] -= 1;
+10|    this.skillUsed[key] = used + 1;
+11|    this.onMeta(this.meta);
+12|    return { ok: true };
+13|  }
+14|
+15|  nearestBar() {
+16|    if (!this.bars.length) return null;
+17|    return this.bars.reduce((a, b) => (a.y > b.y ? a : b));
+18|  }
+19|
+20|  afterClearProgress() {
+21|    this.maybeEvent();
+22|    if (this.progress >= this.config.target && this.phase === "playing") {
+23|      this.residual = this.bars.length;
+24|      if (this.residual) this.emit("chain", { bars: this.bars.map(snapshot) });
+25|      this.bars = [];
+26|      this.phase = "burst";
+27|      this.burstT = 0.85 + this.residual * 0.1;
+28|    }
+29|  }
+30|
+31|  spawnInterval() {
+32|    let interval = this.config.interval;
+33|    if (this.progress < this.config.target * 0.3) interval *= 1.1;
+34|    return interval;
+35|  }
+36|
+37|  spawnBar() {
+38|    const tideColor = this.tide && this.tide.barsLeft > 0 ? this.tide.color : null;
+39|    const colors = makeBarSequence(this.config.library, this.prevColors, this.rng, tideColor ? { tide: tideColor } : {});
+40|    this.prevColors = colors.slice();
+41|    if (this.tide && this.tide.barsLeft > 0) {
+42|      this.tide.barsLeft -= 1;
+43|      if (this.tide.barsLeft <= 0) {
+44|        this.tide = null;
+45|        this.toast("单色潮过去了", 1.4);
+46|      }
+47|    }
+48|    const hold = this.mode === "story" && this.level === 1 && !this.tutorialDone;
+49|    const bar = { id: ++this.uid, colors, y: hold ? 80 : -8, hold };
+50|    this.bars.push(bar);
+
+
+【程序鉴别材料（前30页）】第 12 页 / 共 97 页
+软件名称：色彩坠落网页益智游戏软件 V1.0
+------------------------------------------------------------
+01|    this.emit("spawn", { id: bar.id, tide: !!tideColor });
+02|    return bar;
+03|  }
+04|
+05|  trySpawn(dt) {
+06|    if (this.mode === "story" && this.level === 1 && !this.tutorialDone) return;
+07|    if (this.freezeLeft > 0) return;
+08|    if (this.progress >= this.config.target) return;
+09|    this.spawnAcc += dt;
+10|    if (this.bars.length >= 3) return;
+11|    if (this.bars.some((bar) => bar.y < this.layout.cell + 100)) return;
+12|    if (this.spawnAcc < this.spawnInterval()) return;
+13|    this.spawnAcc = 0;
+14|    this.spawnBar();
+15|  }
+16|
+17|  moveBars(dt) {
+18|    if (this.freezeLeft > 0) return;
+19|    for (const bar of [...this.bars]) {
+20|      if (bar.hold) continue;
+21|      bar.y += this.config.speed * dt;
+22|      if (!crossedDeath(bar.y + this.layout.cell, this.layout.deathTop)) continue;
+23|      if (this.mode === "story" && this.level === 1) {
+24|        this.emit("bounce", { bar: snapshot(bar) });
+25|        bar.y = 40;
+26|        this.toast("第 1 关碰线不扣心，下一关就要小心了", 2.4);
+27|        continue;
+28|      }
+29|      this.loseLife(bar);
+30|      if (this.phase !== "playing") return;
+31|    }
+32|  }
+33|
+34|  loseLife(bar) {
+35|    this.bars = this.bars.filter((item) => item !== bar);
+36|    this.lives = Math.max(0, this.lives - 1);
+37|    this.combo = 0;
+38|    this.hurtT = 0.9;
+39|    this.emit("hurt", { bar: snapshot(bar), lives: this.lives });
+40|    if (this.lives <= 0) {
+41|      this.failReason = "三条色带越线";
+42|      this.phase = "dying";
+43|      this.failT = 0.9;
+44|      this.mood = "fail";
+45|      this.emit("dying");
+46|      return;
+47|    }
+48|    this.relock();
+49|  }
+50|
+
+
+【程序鉴别材料（前30页）】第 13 页 / 共 97 页
+软件名称：色彩坠落网页益智游戏软件 V1.0
+------------------------------------------------------------
+01|  slotRecipe(slot) {
+02|    return recipeText(slot.id);
+03|  }
+04|
+05|  canUseSlot(slot) {
+06|    return slot.primary || slot.count > 0;
+07|  }
+08|
+09|  nextCell() {
+10|    return this.board.findIndex((cell) => !cell);
+11|  }
+12|
+13|  tap(slotIndex) {
+14|    if (this.phase !== "playing") return this.fail("", true);
+15|    const slot = this.palette[slotIndex];
+16|    if (!slot) return this.fail("", true);
+17|    const index = this.nextCell();
+18|    if (index < 0) return this.fail("", true);
+19|    if (!this.canUseSlot(slot)) {
+20|      this.emit("empty", { slot: slotIndex });
+21|      return this.fail(`${COLORS[slot.id].name}色要调：把${this.slotRecipe(slot)}拖到一起`);
+22|    }
+23|    return this.tryPlace(index, { color: slot.id, rainbow: false, slot: slotIndex }, slotIndex);
+24|  }
+25|
+26|  tapRainbow() {
+27|    if (this.phase !== "playing") return this.fail("", true);
+28|    const index = this.nextCell();
+29|    if (index < 0) return this.fail("", true);
+30|    if (this.items.rainbow <= 0) return this.fail("万能色用完了");
+31|    if (this.board.filter((cell) => cell?.rainbow).length >= RAINBOW_PER_ROW) return this.fail("一行最多两个万能色");
+32|    return this.tryPlace(index, { color: null, rainbow: true, slot: -1 }, -1);
+33|  }
+34|
+35|  tryPlace(index, cell, slotIndex) {
+36|    const trial = this.board.slice();
+37|    trial[index] = cell;
+38|    const lock = pickTarget(trial, this.bars);
+39|    if (!lock) {
+40|      this.emit("reject", { slot: slotIndex, cell: index, color: cell.color, rainbow: cell.rainbow });
+41|      return { ok: false, wrong: true, reason: "对不上" };
+42|    }
+43|    if (index === 4 && this.config.rule === "mirrorOnly" && !(lock.mirror && !lock.forward)) {
+44|      this.emit("reject", { slot: slotIndex, cell: index, color: cell.color, rainbow: cell.rainbow });
+45|      return this.fail("今日必须镜像填完");
+46|    }
+47|    if (cell.rainbow) this.items.rainbow -= 1;
+48|    else if (slotIndex >= 0 && !this.palette[slotIndex].primary) this.palette[slotIndex].count -= 1;
+49|    this.board = trial;
+50|    this.lock = lock;
+
+
+【程序鉴别材料（前30页）】第 14 页 / 共 97 页
+软件名称：色彩坠落网页益智游戏软件 V1.0
+------------------------------------------------------------
+01|    this.emit("place", { slot: slotIndex, cell: index, color: cell.color, rainbow: cell.rainbow, bar: lock.bar.id });
+02|    if (this.mode === "story" && this.level === 1 && !this.tutorialPlaced) {
+03|      this.tutorialPlaced = true;
+04|      this.toast("顺着亮起的色带填下去，倒着填也算", 2.6);
+05|    }
+06|    if (index === 4) return this.consumeClear(lock);
+07|    return { ok: true, matched: false };
+08|  }
+09|
+10|  refundCell(cell) {
+11|    if (!cell) return;
+12|    if (cell.rainbow) {
+13|      this.items.rainbow += 1;
+14|      return;
+15|    }
+16|    const slot = this.palette.find((item) => item.id === cell.color);
+17|    if (slot && !slot.primary) slot.count = Math.min(this.mixCap(), slot.count + 1);
+18|  }
+19|
+20|  retrieve(index) {
+21|    if (this.phase !== "playing") return this.fail("", true);
+22|    if (!this.board[index]) return this.fail("", true);
+23|    const cells = [];
+24|    for (let i = index; i < 5; i += 1) {
+25|      if (!this.board[i]) continue;
+26|      cells.push({ index: i, color: this.board[i].color, rainbow: this.board[i].rainbow, slot: this.board[i].slot });
+27|      this.refundCell(this.board[i]);
+28|      this.board[i] = null;
+29|    }
+30|    this.relock();
+31|    this.emit("retrieve", { cells });
+32|    return { ok: true, count: cells.length };
+33|  }
+34|
+35|  clearBoard() {
+36|    if (this.phase !== "playing") return this.fail("", true);
+37|    if (!this.board[0]) return this.fail("", true);
+38|    return this.retrieve(0);
+39|  }
+40|
+41|  relock() {
+42|    if (!this.board[0]) {
+43|      this.lock = null;
+44|      return;
+45|    }
+46|    this.lock = pickTarget(this.board, this.bars);
+47|    if (this.lock) return;
+48|    const cells = [];
+49|    this.board.forEach((cell, index) => {
+50|      if (!cell) return;
+
+
+【程序鉴别材料（前30页）】第 15 页 / 共 97 页
+软件名称：色彩坠落网页益智游戏软件 V1.0
+------------------------------------------------------------
+01|      cells.push({ index, color: cell.color, rainbow: cell.rainbow, slot: cell.slot });
+02|      this.refundCell(cell);
+03|    });
+04|    this.board = blankBoard();
+05|    this.emit("retrieve", { cells });
+06|    this.toast("目标色带没了，画板已退回", 1.6);
+07|  }
+08|
+09|  previewMix(from, to) {
+10|    if (from === to) return { ok: false, same: true };
+11|    const left = this.palette[from];
+12|    const right = this.palette[to];
+13|    if (!left || !right) return { ok: false };
+14|    if (!this.canUseSlot(left) || !this.canUseSlot(right)) return { ok: false, reason: "颜料不够" };
+15|    const verdict = canMix(left.id, right.id, this.config.library);
+16|    if (!verdict.ok) return verdict;
+17|    const target = this.palette.findIndex((slot) => slot.id === verdict.result);
+18|    if (this.palette[target].count >= this.mixCap()) {
+19|      return { ok: false, result: verdict.result, reason: `${COLORS[verdict.result].name}色已经满了` };
+20|    }
+21|    return { ...verdict, target };
+22|  }
+23|
+24|  mix(from, to) {
+25|    if (this.phase !== "playing") return this.fail("", true);
+26|    if (from === to) return this.fail("", true);
+27|    const verdict = this.previewMix(from, to);
+28|    if (!verdict.ok) {
+29|      this.emit("mixfail", { from, to });
+30|      return this.fail(verdict.reason || "调不出来", !verdict.reason);
+31|    }
+32|    for (const index of [from, to]) {
+33|      const slot = this.palette[index];
+34|      if (!slot.primary) slot.count -= 1;
+35|    }
+36|    const target = this.palette[verdict.target];
+37|    const before = target.count;
+38|    target.count = Math.min(this.mixCap(), target.count + verdict.gain);
+39|    this.mixedOnce = true;
+40|    this.emit("mix", { from, to, slot: verdict.target, result: verdict.result, gain: target.count - before });
+41|    this.relock();
+42|    return { ok: true, result: verdict.result, gain: target.count - before };
+43|  }
+44|
+45|  consumeClear(lock) {
+46|    const bar = lock.bar;
+47|    const mirror = lock.mirror && !lock.forward;
+48|    if (this.elapsed - this.lastClearAt > 2.5) this.combo = 1;
+49|    else this.combo += 1;
+50|    this.lastClearAt = this.elapsed;
+
+
+【程序鉴别材料（前30页）】第 16 页 / 共 97 页
+软件名称：色彩坠落网页益智游戏软件 V1.0
+------------------------------------------------------------
+01|    if (this.combo > this.bestCombo) this.bestCombo = this.combo;
+02|    if (this.combo >= 3) {
+03|      if (this.frenzyLeft <= 0) {
+04|        this.banner = { id: "frenzy", title: "狂热时刻", sub: "8 秒内得分 ×2", t: 2.2 };
+05|        this.emit("frenzy");
+06|      }
+07|      this.frenzyLeft = 8;
+08|    }
+09|    const clutch = this.layout.deathTop - (bar.y + this.layout.cell) <= 40;
+10|    const rage = !!(this.rage && this.bars.length >= 3);
+11|    const frenzy = this.frenzyLeft > 0;
+12|    const gained = scoreFor({ combo: this.combo, level: Math.max(1, this.level), rage, clutch, frenzy });
+13|    this.score += gained;
+14|    let steps = 1;
+15|    if (this.lucky && this.lucky.left > 0 && bar.colors.includes(this.lucky.color)) {
+16|      steps = 2;
+17|      this.lucky.left -= 1;
+18|    }
+19|    this.progress = Math.min(this.config.target, this.progress + steps);
+20|    this.bars = this.bars.filter((item) => item !== bar);
+21|    const cells = this.board.map((cell) => ({ color: cell.color, rainbow: cell.rainbow }));
+22|    this.board = blankBoard();
+23|    this.lock = null;
+24|    this.cheerT = 0.9;
+25|    if (clutch) this.slowT = 0.25;
+26|    const bits = [];
+27|    if (clutch) bits.push("千钧一发");
+28|    if (mirror) bits.push("镜像");
+29|    if (frenzy) bits.push("狂热");
+30|    const title = comboTitle(this.combo);
+31|    if (title) bits.push(title);
+32|    this.lastClear = { mirror, clutch, score: gained, combo: this.combo, rage, frenzy, steps, title: bits.join(" · ") };
+33|    this.emit("clear", { bar: snapshot(bar), cells, mirror, clutch, gained, steps, combo: this.combo, title: bits.join(" · ") });
+34|    if (this.mode === "story" && this.level === 1 && !this.tutorialDone) {
+35|      this.tutorialDone = true;
+36|      this.meta.hints.l1 = true;
+37|      this.onMeta(this.meta);
+38|      for (const item of this.bars) item.hold = false;
+39|      if (this.bars.length === 0 && this.progress < this.config.target) this.spawnBar();
+40|    }
+41|    this.maybeEvent();
+42|    if (this.progress >= this.config.target && this.phase === "playing") {
+43|      this.residual = this.bars.length;
+44|      this.emit("chain", { bars: this.bars.map(snapshot) });
+45|      this.bars = [];
+46|      this.phase = "burst";
+47|      this.burstT = 0.9 + this.residual * 0.14;
+48|    }
+49|    return { ok: true, matched: true, mirror, clutch };
+50|  }
+
+
+【程序鉴别材料（前30页）】第 17 页 / 共 97 页
+软件名称：色彩坠落网页益智游戏软件 V1.0
+------------------------------------------------------------
+01|
+02|  maybeEvent() {
+03|    this.maybeRandomTide();
+04|    if (this.mode === "daily" || this.eventFired || this.level < 4) return;
+05|    if (this.progress / this.config.target < 0.6) return;
+06|    this.triggerEvent();
+07|  }
+08|
+09|  maybeRandomTide() {
+10|    if (this.mode === "daily" || this.tide || this.tideChanceFired) return;
+11|    if (this.level < 2 && this.mode === "story") return;
+12|    const ratio = this.progress / this.config.target;
+13|    if (ratio < 0.5 || ratio > 0.7) return;
+14|    if (this.rng() >= 0.1) return;
+15|    if (this.startTide()) this.tideChanceFired = true;
+16|  }
+17|
+18|  startTide(forcedColor) {
+19|    if (this.tide) return false;
+20|    const color = forcedColor || pickTideColor(this.config.library, this.rng);
+21|    if (!color) return false;
+22|    this.tide = { color, barsLeft: 5 };
+23|    this.banner = {
+24|      id: "tide",
+25|      title: EVENTS.tide.title,
+26|      sub: `${COLORS[color].name}色潮汐来袭 · 接下来几条色带`,
+27|      t: 2.6,
+28|      color,
+29|    };
+30|    this.emit("tide", { color, barsLeft: 5 });
+31|    return true;
+32|  }
+33|
+34|  triggerEvent(forced) {
+35|    if (this.mode === "daily" || this.eventFired || this.level < 4) return;
+36|    this.eventFired = true;
+37|    const type = forced || rollEvent(this.rng);
+38|    if (type === "lucky") {
+39|      const color = this.config.library[Math.floor(this.rng() * this.config.library.length)];
+40|      this.lucky = { color, left: 3 };
+41|      this.banner = { id: type, title: "幸运色", sub: `${COLORS[color].name} · 含这个颜色的色带进度 +2`, t: 2.6, color };
+42|    } else if (type === "eraser") {
+43|      this.eraseNearest();
+44|      this.banner = { id: type, title: EVENTS.eraser.title, sub: EVENTS.eraser.sub, t: 2.6 };
+45|    } else {
+46|      this.rage = true;
+47|      this.banner = { id: type, title: EVENTS.rage.title, sub: EVENTS.rage.sub, t: 2.6 };
+48|    }
+49|    this.emit("event", { id: type });
+50|  }
+
+
+【程序鉴别材料（前30页）】第 18 页 / 共 97 页
+软件名称：色彩坠落网页益智游戏软件 V1.0
+------------------------------------------------------------
+01|
+02|  eraseNearest() {
+03|    if (!this.bars.length) return;
+04|    const nearest = this.bars.reduce((a, b) => (a.y > b.y ? a : b));
+05|    this.bars = this.bars.filter((bar) => bar !== nearest);
+06|    this.emit("erase", { bar: snapshot(nearest) });
+07|    this.relock();
+08|  }
+09|
+10|  use(action) {
+11|    if (action === "freeze") return this.useFreeze();
+12|    if (action === "lightning") return this.useLightning();
+13|    if (action === "magnet") return this.useMagnet();
+14|    if (action === "slow") return this.useSlow();
+15|    if (action === "expand") return this.useExpand();
+16|    if (action === "heart") return this.useHeart();
+17|    if (action === "rewind") return this.useRewind();
+18|    if (action === "blast") return this.useBlast();
+19|    if (action === "mixer") return this.useMixer();
+20|    if (action === "tide") return this.useTide();
+21|    if (action === "clear") return this.clearBoard();
+22|    return this.fail("", true);
+23|  }
+24|
+25|  useFreeze() {
+26|    if (this.phase !== "playing") return this.fail("", true);
+27|    if (this.items.freeze <= 0) return this.fail("冻结用完了");
+28|    if (this.freezeLeft > 0) return this.fail("", true);
+29|    this.items.freeze -= 1;
+30|    this.freezeLeft = 3;
+31|    this.emit("freeze");
+32|    return { ok: true };
+33|  }
+34|
+35|  useLightning() {
+36|    if (this.phase !== "playing") return this.fail("", true);
+37|    if (!this.bars.length) return this.fail("场上没有色带");
+38|    const spent = this.spendSkill("lightning");
+39|    if (!spent.ok) return spent;
+40|    const bars = this.bars.map(snapshot);
+41|    this.bars = [];
+42|    this.progress = Math.min(this.config.target, this.progress + bars.length);
+43|    this.score += 80 * bars.length;
+44|    this.combo = Math.max(this.combo, 1);
+45|    this.cheerT = 0.9;
+46|    this.boltFlash = 0.45;
+47|    this.slowT = Math.max(this.slowT, 0.2);
+48|    this.relock();
+49|    this.emit("lightning", { bars });
+50|    this.afterClearProgress();
+
+
+【程序鉴别材料（前30页）】第 19 页 / 共 97 页
+软件名称：色彩坠落网页益智游戏软件 V1.0
+------------------------------------------------------------
+01|    return { ok: true, cleared: bars.length };
+02|  }
+03|
+04|  neededColor(index, lock) {
+05|    const forward = lock.forward || (!lock.mirror);
+06|    return forward ? lock.bar.colors[index] : lock.bar.colors[4 - index];
+07|  }
+08|
+09|  useMagnet() {
+10|    if (this.phase !== "playing") return this.fail("", true);
+11|    if (!this.bars.length) return this.fail("场上没有色带");
+12|    const index = this.nextCell();
+13|    if (index < 0) return this.fail("画板已满");
+14|    let lock = this.lock;
+15|    if (!lock) {
+16|      const nearest = this.bars.reduce((a, b) => (a.y > b.y ? a : b));
+17|      lock = { bar: nearest, forward: true, mirror: false };
+18|    }
+19|    const color = this.neededColor(index, lock);
+20|    const slotIndex = this.palette.findIndex((slot) => slot.id === color);
+21|    if (slotIndex < 0) return this.fail("本关没有这种颜色");
+22|    const slot = this.palette[slotIndex];
+23|    let cell;
+24|    if (this.canUseSlot(slot)) cell = { color: slot.id, rainbow: false, slot: slotIndex };
+25|    else if (this.items.rainbow > 0) cell = { color: null, rainbow: true, slot: -1 };
+26|    else {
+27|      this.emit("empty", { slot: slotIndex });
+28|      return this.fail(`${COLORS[slot.id].name}色不够，先调出来`);
+29|    }
+30|    const spent = this.spendSkill("magnet");
+31|    if (!spent.ok) return spent;
+32|    const result = this.tryPlace(index, cell, cell.rainbow ? -1 : slotIndex);
+33|    if (!result.ok) {
+34|      this.meta.magnet += 1;
+35|      this.skillUsed.magnet = Math.max(0, (this.skillUsed.magnet || 1) - 1);
+36|      this.onMeta(this.meta);
+37|      return result;
+38|    }
+39|    this.emit("magnet", { cell: index, color });
+40|    return { ok: true, ...result };
+41|  }
+42|
+43|  useSlow() {
+44|    if (this.phase !== "playing") return this.fail("", true);
+45|    if (this.slowMoLeft > 0) return this.fail("慢动作进行中", true);
+46|    const spent = this.spendSkill("slow");
+47|    if (!spent.ok) return spent;
+48|    this.slowMoLeft = 5;
+49|    this.banner = { id: "slow", title: "慢动作", sub: "全场减速 5 秒", t: 1.8 };
+50|    this.emit("slow");
+
+
+【程序鉴别材料（前30页）】第 20 页 / 共 97 页
+软件名称：色彩坠落网页益智游戏软件 V1.0
+------------------------------------------------------------
+01|    return { ok: true };
+02|  }
+03|
+04|  useExpand() {
+05|    if (this.phase !== "playing") return this.fail("", true);
+06|    if ((this.skillUsed.expand || 0) >= 3) return this.fail("本关扩容已达上限");
+07|    const spent = this.spendSkill("expand");
+08|    if (!spent.ok) return spent;
+09|    const cap = this.mixCap();
+10|    this.emit("expand", { cap, boost: this.skillUsed.expand });
+11|    this.toast(`间色上限提升到 ${cap}`, 1.8);
+12|    this.banner = { id: "expand", title: "扩容瓶", sub: `间色上限 ${cap}（还可提升 ${3 - this.skillUsed.expand} 次）`, t: 1.8 };
+13|    return { ok: true, cap };
+14|  }
+15|
+16|  useHeart() {
+17|    if (this.phase !== "playing") return this.fail("", true);
+18|    if (this.lives >= 3) return this.fail("心已经满了");
+19|    const spent = this.spendSkill("heart");
+20|    if (!spent.ok) return spent;
+21|    this.lives = Math.min(3, this.lives + 1);
+22|    this.cheerT = 0.8;
+23|    this.emit("heart");
+24|    this.toast("续命成功 +1♥", 1.6);
+25|    return { ok: true };
+26|  }
+27|
+28|  useRewind() {
+29|    if (this.phase !== "playing") return this.fail("", true);
+30|    if (!this.bars.length) return this.fail("场上没有色带");
+31|    const spent = this.spendSkill("rewind");
+32|    if (!spent.ok) return spent;
+33|    const lift = Math.max(100, this.layout.cell * 2.2);
+34|    for (const bar of this.bars) {
+35|      if (bar.hold) continue;
+36|      bar.y = Math.max(-8, bar.y - lift);
+37|    }
+38|    this.emit("rewind", { lift });
+39|    this.banner = { id: "rewind", title: "时光推", sub: "色带被往上推开了", t: 1.6 };
+40|    return { ok: true };
+41|  }
+42|
+43|  useBlast() {
+44|    if (this.phase !== "playing") return this.fail("", true);
+45|    const nearest = this.nearestBar();
+46|    if (!nearest) return this.fail("场上没有色带");
+47|    const spent = this.spendSkill("blast");
+48|    if (!spent.ok) return spent;
+49|    const bar = snapshot(nearest);
+50|    this.bars = this.bars.filter((item) => item !== nearest);
+
+
+【程序鉴别材料（前30页）】第 21 页 / 共 97 页
+软件名称：色彩坠落网页益智游戏软件 V1.0
+------------------------------------------------------------
+01|    this.progress = Math.min(this.config.target, this.progress + 1);
+02|    this.score += 100;
+03|    this.combo = Math.max(1, this.combo);
+04|    this.cheerT = 0.8;
+05|    this.relock();
+06|    this.emit("blast", { bar });
+07|    this.afterClearProgress();
+08|    return { ok: true };
+09|  }
+10|
+11|  useMixer() {
+12|    if (this.phase !== "playing") return this.fail("", true);
+13|    const mixed = this.palette.filter((slot) => !slot.primary);
+14|    if (!mixed.length) return this.fail("本关没有间色可补");
+15|    const spent = this.spendSkill("mixer");
+16|    if (!spent.ok) return spent;
+17|    let gained = 0;
+18|    const cap = this.mixCap();
+19|    for (const slot of mixed) {
+20|      const before = slot.count;
+21|      slot.count = Math.min(cap, slot.count + 2);
+22|      gained += slot.count - before;
+23|    }
+24|    this.emit("mixer", { gained });
+25|    this.toast(gained ? `调色壶补给 +${gained}` : "间色已经满了", 1.8);
+26|    return { ok: true, gained };
+27|  }
+28|
+29|  useTide() {
+30|    if (this.phase !== "playing") return this.fail("", true);
+31|    if (this.tide) return this.fail("单色潮进行中");
+32|    if (!pickTideColor(this.config.library, this.rng)) return this.fail("本关没有间色，掀不起潮");
+33|    const spent = this.spendSkill("tide");
+34|    if (!spent.ok) return spent;
+35|    if (!this.startTide()) {
+36|      this.meta.tide += 1;
+37|      this.skillUsed.tide = Math.max(0, (this.skillUsed.tide || 1) - 1);
+38|      this.onMeta(this.meta);
+39|      return this.fail("单色潮发动失败");
+40|    }
+41|    return { ok: true, color: this.tide.color };
+42|  }
+43|
+44|  finishClear() {
+45|    const comboNeed = this.config.comboNeed || 0;
+46|    this.stars = starCount(this.elapsed, this.config.target, this.config.barTime, this.bestCombo, comboNeed);
+47|    this.comboBlocked = comboNeed > 0 && this.bestCombo < comboNeed;
+48|    this.clearBonus = 200 * Math.max(1, this.level || 1);
+49|    this.score += this.clearBonus;
+50|    const mixedLeft = this.palette.reduce((sum, slot) => sum + (slot.primary ? 0 : slot.count), 0);
+
+
+【程序鉴别材料（前30页）】第 22 页 / 共 97 页
+软件名称：色彩坠落网页益智游戏软件 V1.0
+------------------------------------------------------------
+01|    this.itemLeft = this.items.rainbow + this.items.freeze;
+02|    this.coinGain = this.itemLeft * 50 + this.lives * 30 + this.residual * 20 + mixedLeft * 5;
+03|    if (this.mode === "daily") {
+04|      const day = this.config.dayKey || this.todayKey();
+05|      if (!this.meta.dailyDone[day]) {
+06|        this.meta.dailyDone[day] = { stars: this.stars, score: this.score };
+07|        this.coinGain += 80;
+08|        this.grantSkill("lightning", 1);
+09|      } else {
+10|        this.meta.dailyDone[day] = {
+11|          stars: Math.max(this.meta.dailyDone[day].stars || 0, this.stars),
+12|          score: Math.max(this.meta.dailyDone[day].score || 0, this.score),
+13|        };
+14|      }
+15|    } else {
+16|      this.meta.stars[this.level] = Math.max(this.meta.stars[this.level] || 0, this.stars);
+17|      this.meta.best[this.level] = Math.max(this.meta.best[this.level] || 0, this.score);
+18|      if ((this.meta.level || 1) < this.level + 1) this.meta.level = this.level + 1;
+19|    }
+20|    this.meta.coins += this.coinGain;
+21|    this.phase = "clear";
+22|    this.emit("won");
+23|    this.onMeta(this.meta);
+24|  }
+25|
+26|  tickTimers(dt) {
+27|    if (this.toastT > 0) this.toastT -= dt;
+28|    if (this.toastT <= 0) this.toastMsg = "";
+29|    if (this.banner) {
+30|      this.banner.t -= dt;
+31|      if (this.banner.t <= 0) this.banner = null;
+32|    }
+33|    if (this.cheerT > 0) this.cheerT -= dt;
+34|    if (this.hurtT > 0) this.hurtT -= dt;
+35|    if (this.boltFlash > 0) this.boltFlash = Math.max(0, this.boltFlash - dt);
+36|    if (this.frenzyLeft > 0) this.frenzyLeft = Math.max(0, this.frenzyLeft - dt);
+37|    if (this.slowMoLeft > 0) this.slowMoLeft = Math.max(0, this.slowMoLeft - dt);
+38|  }
+39|
+40|  computeMood() {
+41|    if (this.hurtT > 0) return "fail";
+42|    if (this.cheerT > 0) return "cheer";
+43|    const close = this.bars.some((bar) => this.layout.deathTop - (bar.y + this.layout.cell) < 100);
+44|    return close ? "worry" : "idle";
+45|  }
+46|
+47|  computeDanger() {
+48|    const near = this.bars.some((bar) => this.layout.deathTop - (bar.y + this.layout.cell) < 80);
+49|    const late = this.config && this.progress / this.config.target >= 0.9;
+50|    return near || late || this.lives === 1;
+
+
+【程序鉴别材料（前30页）】第 23 页 / 共 97 页
+软件名称：色彩坠落网页益智游戏软件 V1.0
+------------------------------------------------------------
+01|  }
+02|
+03|  timeScale() {
+04|    if (this.phase === "dying") return 0.3;
+05|    if (this.slowMoLeft > 0) return 0.4;
+06|    return this.slowT > 0 ? 0.35 : 1;
+07|  }
+08|
+09|  step(dt) {
+10|    let left = Math.max(0, dt);
+11|    while (left > 0.0001) {
+12|      const frame = Math.min(0.05, left);
+13|      left -= frame;
+14|      const sim = frame * this.timeScale();
+15|      if (this.slowT > 0) this.slowT = Math.max(0, this.slowT - frame);
+16|      this.stepFrame(frame, sim);
+17|      if (this.phase === "fail" || this.phase === "clear" || this.phase === "home") return;
+18|    }
+19|  }
+20|
+21|  stepFrame(frame, sim = frame) {
+22|    if (this.phase === "intro") {
+23|      this.introT -= frame;
+24|      if (this.introT <= 0) this.beginFromIntro();
+25|      return;
+26|    }
+27|    if (this.phase === "countdown") {
+28|      this.countT -= frame;
+29|      if (this.countT <= 0) this.enterPlaying();
+30|      return;
+31|    }
+32|    if (this.phase === "burst") {
+33|      this.tickTimers(frame);
+34|      this.burstT -= frame;
+35|      if (this.burstT <= 0) this.finishClear();
+36|      return;
+37|    }
+38|    if (this.phase === "dying") {
+39|      this.tickTimers(frame);
+40|      this.failT -= frame;
+41|      if (this.failT <= 0) this.phase = "fail";
+42|      return;
+43|    }
+44|    if (this.phase !== "playing") return;
+45|    this.elapsed += sim;
+46|    if (this.freezeLeft > 0) this.freezeLeft = Math.max(0, this.freezeLeft - sim);
+47|    this.moveBars(sim);
+48|    if (this.phase !== "playing") return;
+49|    this.trySpawn(sim);
+50|    this.tickTimers(frame);
+
+
+【程序鉴别材料（前30页）】第 24 页 / 共 97 页
+软件名称：色彩坠落网页益智游戏软件 V1.0
+------------------------------------------------------------
+01|    this.mood = this.computeMood();
+02|    this.danger = this.computeDanger();
+03|  }
+04|}
+05|
+06|
+07|// ===== FILE: js/levels.js =====
+08|export const COLORS = {
+09|  red: { id: "red", name: "红", hex: "#FF4D5E", shape: "circle", bases: ["red"] },
+10|  yellow: { id: "yellow", name: "黄", hex: "#FFC233", shape: "squircle", bases: ["yellow"] },
+11|  blue: { id: "blue", name: "蓝", hex: "#3D8BFF", shape: "diamond", bases: ["blue"] },
+12|  green: { id: "green", name: "绿", hex: "#3ED07A", shape: "hbar", bases: ["yellow", "blue"] },
+13|  purple: { id: "purple", name: "紫", hex: "#A15BFF", shape: "vbar", bases: ["red", "blue"] },
+14|  black: { id: "black", name: "黑", hex: "#2B2B35", shape: "dots", bases: ["red", "yellow", "blue"] },
+15|  rainbow: { id: "rainbow", name: "万能", hex: "#F5F5F7", shape: "rainbow", bases: [] },
+16|};
+17|
+18|export const PRIMARY = ["red", "yellow", "blue"];
+19|export const MIXED = ["green", "purple", "black"];
+20|export const MIX_CAP = 4;
+21|export const RAINBOW_PER_ROW = 2;
+22|
+23|export const RECIPES = {
+24|  green: { from: ["yellow", "blue"], gain: 2 },
+25|  purple: { from: ["red", "blue"], gain: 2 },
+26|  black: { from: ["green", "red"], alt: ["purple", "yellow"], gain: 1 },
+27|};
+28|
+29|const SIX = ["red", "yellow", "blue", "green", "purple", "black"];
+30|
+31|/** Visible slots on the level select screen. */
+32|export const LEVEL_SELECT_COUNT = 30;
+33|
+34|/** Speed tier 1 maps to this px/s; each next level adds a small step. */
+35|const SPEED_BASE = 12;
+36|const SPEED_STEP = 1.15;
+37|const SPEED_CAP = 26;
+38|
+39|const round2 = (n) => Math.round(n * 100) / 100;
+40|
+41|export function targetFor(level) {
+42|  return Math.max(1, level | 0) * 5;
+43|}
+44|
+45|export function speedTier(level) {
+46|  return Math.max(1, level | 0);
+47|}
+48|
+49|export function speedFor(level) {
+50|  const tier = speedTier(level);
+
+
+【程序鉴别材料（前30页）】第 25 页 / 共 97 页
+软件名称：色彩坠落网页益智游戏软件 V1.0
+------------------------------------------------------------
+01|  return round2(Math.min(SPEED_CAP, SPEED_BASE + (tier - 1) * SPEED_STEP));
+02|}
+03|
+04|export function intervalFor(level) {
+05|  return round2(Math.max(2.6, 5 - (Math.max(1, level | 0) - 1) * 0.1));
+06|}
+07|
+08|function contentFor(level) {
+09|  if (level <= 1) {
+10|    return { library: ["red", "yellow", "blue"], items: { rainbow: 0, freeze: 0 } };
+11|  }
+12|  if (level === 2) {
+13|    return { library: ["red", "yellow", "blue", "green"], items: { rainbow: 2, freeze: 0 } };
+14|  }
+15|  if (level === 3) {
+16|    return { library: ["red", "yellow", "blue", "green", "purple"], items: { rainbow: 3, freeze: 2 } };
+17|  }
+18|  if (level === 4) {
+19|    return { library: ["red", "yellow", "blue", "green", "purple"], items: { rainbow: 3, freeze: 2 } };
+20|  }
+21|  if (level === 5) {
+22|    return { library: SIX, items: { rainbow: 3, freeze: 2 } };
+23|  }
+24|  return {
+25|    library: SIX,
+26|    items: { rainbow: Math.min(4, 3 + Math.floor((level - 5) / 3)), freeze: 2 },
+27|  };
+28|}
+29|
+30|export function levelGuide(level) {
+31|  const n = Math.max(1, level | 0);
+32|  const content = contentFor(n);
+33|  const lines = [
+34|    `下落速度档 ${speedTier(n)} · 每关只加快一点点`,
+35|    `消除 ${targetFor(n)} 条色带即可过关`,
+36|  ];
+37|  if (n === 1) lines.push("点颜色按顺序填满 5 格，倒着填也算");
+38|  if (n === 2) lines.push("解锁绿色：把黄拖到蓝上，一次得 2 个");
+39|  if (n === 3) lines.push("解锁紫色：红 + 蓝；本关开放冻结 3 秒");
+40|  if (n === 4) lines.push("进度过六成会触发幸运色 / 橡皮擦 / 狂暴");
+41|  if (n === 5) lines.push("解锁黑色：绿 + 红，或 紫 + 黄");
+42|  if (n >= 6) lines.push("六色齐全，注意先备好间色再开填");
+43|  if (content.items.freeze > 0) lines.push(`本关冻结 ×${content.items.freeze}`);
+44|  if (content.items.rainbow > 0) lines.push(`本关万能色 ×${content.items.rainbow}`);
+45|  const need = comboNeedFor(n);
+46|  if (need > 0) lines.push(`想拿三星：最高连击至少 ${need}`);
+47|  lines.push("上方道具可左右滑动；单色潮会让某种间色集中出现");
+48|  return {
+49|    level: n,
+50|    title: `第 ${n} 关`,
+
+
+【程序鉴别材料（前30页）】第 26 页 / 共 97 页
+软件名称：色彩坠落网页益智游戏软件 V1.0
+------------------------------------------------------------
+01|    speed: speedTier(n),
+02|    target: targetFor(n),
+03|    library: content.library.slice(),
+04|    lines,
+05|  };
+06|}
+07|
+08|export function isPrimary(id) {
+09|  return PRIMARY.includes(id);
+10|}
+11|
+12|export function mixColor(a, b) {
+13|  if (!COLORS[a] || !COLORS[b] || a === b) return null;
+14|  for (const [result, recipe] of Object.entries(RECIPES)) {
+15|    for (const pair of [recipe.from, recipe.alt]) {
+16|      if (!pair) continue;
+17|      if ((pair[0] === a && pair[1] === b) || (pair[0] === b && pair[1] === a)) return result;
+18|    }
+19|  }
+20|  return null;
+21|}
+22|
+23|export function canMix(a, b, library) {
+24|  const result = mixColor(a, b);
+25|  if (!result) return { ok: false, result: null, reason: "这两种颜色调不出新颜色" };
+26|  if (!library.includes(result)) return { ok: false, result, reason: `本关用不到${COLORS[result].name}色` };
+27|  return { ok: true, result, gain: RECIPES[result].gain };
+28|}
+29|
+30|export function recipeText(id) {
+31|  const recipe = RECIPES[id];
+32|  if (!recipe) return "";
+33|  return recipe.from.map((part) => COLORS[part].name).join("+");
+34|}
+35|
+36|function same(cell, color) {
+37|  return !!(cell && (cell.rainbow || cell.color === color));
+38|}
+39|
+40|export function prefixFits(board, colors) {
+41|  const filled = board.filter(Boolean);
+42|  const forward = filled.every((cell, index) => same(cell, colors[index]));
+43|  const mirror = filled.every((cell, index) => same(cell, colors[4 - index]));
+44|  return { forward, mirror, any: forward || mirror };
+45|}
+46|
+47|export function rowMatches(board, colors) {
+48|  if (board.some((cell) => !cell)) return { match: false, mirror: false };
+49|  const fit = prefixFits(board, colors);
+50|  return { match: fit.any, mirror: fit.mirror && !fit.forward };
+
+
+【程序鉴别材料（前30页）】第 27 页 / 共 97 页
+软件名称：色彩坠落网页益智游戏软件 V1.0
+------------------------------------------------------------
+01|}
+02|
+03|export function pickTarget(board, bars) {
+04|  let best = null;
+05|  for (const bar of bars) {
+06|    const fit = prefixFits(board, bar.colors);
+07|    if (!fit.any) continue;
+08|    if (!best || bar.y > best.bar.y) best = { bar, forward: fit.forward, mirror: fit.mirror };
+09|  }
+10|  return best;
+11|}
+12|
+13|export function crossedDeath(bottom, deathTop) {
+14|  return bottom >= deathTop + 12;
+15|}
+16|
+17|export function scoreFor({ combo, level, rage = false, clutch = false, frenzy = false }) {
+18|  const mult = Math.min(3, 1 + 0.2 * (combo - 1));
+19|  const coef = 1 + 0.1 * (Math.max(1, level) - 1);
+20|  let score = 100 * mult * coef;
+21|  if (rage || frenzy) score *= 2;
+22|  if (clutch) score += 200 * coef;
+23|  return Math.round(score);
+24|}
+25|
+26|export function comboTitle(combo) {
+27|  if (combo >= 5) return "色彩风暴";
+28|  if (combo >= 3) return "调色师";
+29|  if (combo >= 2) return "连色";
+30|  return "";
+31|}
+32|
+33|export function barTimeFor(level) {
+34|  if (level <= 1) return 9;
+35|  if (level >= 10) return 4;
+36|  return { 2: 8, 3: 7.5, 4: 7, 5: 6.5, 6: 6, 7: 5.5, 8: 5, 9: 4.5 }[level] ?? 4;
+37|}
+38|
+39|export function comboNeedFor(level) {
+40|  if (level <= 1) return 0;
+41|  if (level <= 4) return 2;
+42|  if (level <= 7) return 3;
+43|  return 4;
+44|}
+45|
+46|export function starCount(elapsedSec, target, barTime, bestCombo = 0, comboNeed = 0) {
+47|  const standard = target * barTime;
+48|  if (standard <= 0) return 1;
+49|  const ratio = elapsedSec / standard;
+50|  let stars = 1;
+
+
+【程序鉴别材料（前30页）】第 28 页 / 共 97 页
+软件名称：色彩坠落网页益智游戏软件 V1.0
+------------------------------------------------------------
+01|  if (ratio <= 1) stars = 3;
+02|  else if (ratio <= 1.3) stars = 2;
+03|  if (comboNeed > 0 && bestCombo < comboNeed && stars >= 3) stars = 2;
+04|  return stars;
+05|}
+06|
+07|function dayHash(dayKey) {
+08|  let h = 2166136261;
+09|  for (let i = 0; i < dayKey.length; i += 1) {
+10|    h ^= dayKey.charCodeAt(i);
+11|    h = Math.imul(h, 16777619);
+12|  }
+13|  return h >>> 0;
+14|}
+15|
+16|export function getDailyChallenge(dayKey) {
+17|  const modes = [
+18|    {
+19|      id: "mirror",
+20|      title: "镜像挑战",
+21|      sub: "必须倒序填完色带",
+22|      rule: "mirrorOnly",
+23|      target: 8,
+24|      library: ["red", "yellow", "blue", "green", "purple"],
+25|      speed: 18,
+26|      interval: 4,
+27|      items: { rainbow: 2, freeze: 1 },
+28|    },
+29|    {
+30|      id: "trio",
+31|      title: "三原色日",
+32|      sub: "只有红黄蓝，节奏更快",
+33|      rule: "trio",
+34|      target: 10,
+35|      library: ["red", "yellow", "blue"],
+36|      speed: 17,
+37|      interval: 3.8,
+38|      items: { rainbow: 1, freeze: 1 },
+39|    },
+40|    {
+41|      id: "rush",
+42|      title: "疾速挑战",
+43|      sub: "色带更快，目标更精简",
+44|      rule: "rush",
+45|      target: 8,
+46|      library: SIX,
+47|      speed: 28,
+48|      interval: 3,
+49|      items: { rainbow: 3, freeze: 2 },
+50|    },
+
+
+【程序鉴别材料（前30页）】第 29 页 / 共 97 页
+软件名称：色彩坠落网页益智游戏软件 V1.0
+------------------------------------------------------------
+01|  ];
+02|  const pick = modes[dayHash(dayKey) % modes.length];
+03|  return {
+04|    level: 0,
+05|    daily: true,
+06|    dayKey,
+07|    id: pick.id,
+08|    title: pick.title,
+09|    sub: pick.sub,
+10|    rule: pick.rule,
+11|    target: pick.target,
+12|    speed: pick.speed,
+13|    interval: pick.interval,
+14|    library: pick.library.slice(),
+15|    items: { ...pick.items },
+16|    lives: 3,
+17|    barTime: 5,
+18|    comboNeed: 2,
+19|  };
+20|}
+21|
+22|export function rollEvent(rng) {
+23|  const roll = rng();
+24|  if (roll < 0.45) return "lucky";
+25|  if (roll < 0.8) return "eraser";
+26|  return "rage";
+27|}
+28|
+29|export function pickTideColor(library, rng) {
+30|  const mixed = library.filter((id) => !isPrimary(id));
+31|  if (!mixed.length) return null;
+32|  return mixed[Math.floor(rng() * mixed.length)];
+33|}
+34|
+35|export function makeRng(seed) {
+36|  let state = seed >>> 0 || 1;
+37|  return () => {
+38|    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+39|    return state / 4294967296;
+40|  };
+41|}
+42|
+43|export function getLevel(n) {
+44|  const level = Math.max(1, n | 0);
+45|  const content = contentFor(level);
+46|  return {
+47|    level,
+48|    target: targetFor(level),
+49|    speed: speedFor(level),
+50|    speedTier: speedTier(level),
+
+
+【程序鉴别材料（前30页）】第 30 页 / 共 97 页
+软件名称：色彩坠落网页益智游戏软件 V1.0
+------------------------------------------------------------
+01|    interval: intervalFor(level),
+02|    library: content.library.slice(),
+03|    items: { ...content.items },
+04|    lives: 3,
+05|    barTime: barTimeFor(level),
+06|    comboNeed: comboNeedFor(level),
+07|  };
+08|}
+09|
+10|export function layoutView(w, h) {
+11|  const gap = 6;
+12|  let cell = 56;
+13|  if (cell * 5 + gap * 4 > w - 32) cell = Math.floor((w - 32 - gap * 4) / 5);
+14|  cell = Math.max(44, cell);
+15|  const barW = cell * 5 + gap * 4;
+16|  const barX = Math.round((w - barW) / 2);
+17|  const deathH = 26;
+18|  return { w, h, cell, gap, barW, barH: cell, barX, deathTop: Math.max(0, h - deathH), deathH };
+19|}
+20|
+21|function overlapKinds(seq, prev) {
+22|  const seen = new Set(prev);
+23|  let count = 0;
+24|  for (const color of new Set(seq)) if (seen.has(color)) count += 1;
+25|  return count;
+26|}
+27|
+28|function sequenceOk(seq, prev, synth, tide = null) {
+29|  for (let i = 0; i < 3; i += 1) {
+30|    if (seq[i] === seq[i + 1] && seq[i] === seq[i + 2]) return false;
+31|  }
+32|  if (seq.every((color) => color === seq[0])) return false;
+33|  const used = seq.filter((color) => synth.has(color)).length;
+34|  const maxSynth = tide ? 3 : 2;
+35|  if (used > maxSynth) return false;
+36|  if (tide) {
+37|    const tideCount = seq.filter((color) => color === tide).length;
+38|    if (tideCount < 2) return false;
+39|  }
+40|  if (prev && seq.every((color, index) => color === prev[index])) return false;
+41|  return true;
+42|}
+43|
+44|function fallback(library, prev, tide = null) {
+45|  if (tide && library.includes(tide)) {
+46|    const seq = [tide, library[0], tide, library[Math.min(1, library.length - 1)], tide];
+47|    if (seq[0] === seq[1]) seq[1] = library.find((id) => id !== tide) || library[0];
+48|    return seq;
+49|  }
+50|  const seq = [];
+

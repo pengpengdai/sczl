@@ -558,7 +558,7 @@ body.play #app.is-home .skills-row { opacity: .35; pointer-events: none; }
 .home-play img { width: 22px; height: 22px; }
 .home-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 8px;
   width: min(100%, 300px);
   margin: 0 auto 10px;
@@ -599,6 +599,90 @@ body.play #app.is-home .skills-row { opacity: .35; pointer-events: none; }
 .tile-icon.shop { background: linear-gradient(180deg, #5a3a1c, #2f1c0c); }
 .tile-icon.levels { background: linear-gradient(180deg, #1f3a5a, #122034); }
 .tile-icon.daily { background: linear-gradient(180deg, #3a2a58, #1c1430); }
+.tile-icon.versus { background: linear-gradient(180deg, #5a1f34, #2a1020); }
+
+.versus-tray {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: auto;
+  min-height: calc(var(--tray) + 12px);
+  padding: 10px 10px 12px;
+}
+.versus-tray[hidden] { display: none !important; }
+.versus-lane-hint {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .02em;
+}
+.versus-lane-hint .out-hint { color: rgba(160, 200, 255, .8); text-align: center; }
+.versus-lane-hint .in-hint { color: rgba(255, 170, 185, .85); text-align: center; }
+.versus-play {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: rgba(0, 0, 0, .24);
+  border: 1px solid rgba(255, 107, 138, .18);
+}
+.versus-board { padding: 0 8px; }
+.versus-board .cell { flex: 0 1 48px; }
+.versus-palette {
+  flex-wrap: wrap;
+  height: auto;
+  min-height: var(--row);
+  row-gap: 6px;
+  column-gap: 8px;
+  justify-content: center;
+}
+.versus-palette .swatch {
+  width: 36px;
+  height: 36px;
+  flex: none;
+}
+#app.is-versus .hud .hearts { width: 0; overflow: hidden; gap: 0; }
+#app.is-versus .progress-box { min-width: 96px; }
+
+.versus-lobby .invite-code {
+  margin: 8px auto 4px;
+  padding: 12px 18px;
+  width: fit-content;
+  border-radius: 14px;
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: .28em;
+  color: #fff3bf;
+  background: rgba(255, 255, 255, .06);
+  border: 1px solid rgba(255, 236, 190, .25);
+}
+.versus-lobby .join-row {
+  display: flex;
+  gap: 8px;
+  width: min(100%, 280px);
+  margin: 8px auto;
+}
+.versus-lobby .join-input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, .16);
+  background: rgba(0, 0, 0, .35);
+  color: #f5f5f7;
+  padding: 0 12px;
+  font-size: 16px;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  text-align: center;
+}
+.versus-lobby .join-input:focus {
+  outline: none;
+  border-color: rgba(91, 140, 255, .55);
+}
 .sheet.levels {
   width: min(340px, 100%);
   max-height: min(720px, 92vh);

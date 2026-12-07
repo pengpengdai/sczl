@@ -37,7 +37,7 @@
         <div id="banner" class="banner" hidden></div>
         <div id="toast" class="toast" hidden></div>
       </div>
-      <section class="tray" id="tray">
+      <section class="tray story-tray" id="tray">
         <div class="row skills-row" id="skills">
           <button class="tool" type="button" data-act="lightning" aria-label="闪电"><img src="assets/icon-lightning.svg" alt=""><em>0</em></button>
           <button class="tool" type="button" data-act="magnet" aria-label="磁力"><img src="assets/icon-magnet.svg" alt=""><em>0</em></button>
@@ -65,6 +65,24 @@
           </button>
         </div>
         <div class="row paint-row" id="palette"></div>
+      </section>
+      <section class="tray versus-tray" id="versusTray" hidden>
+        <div class="versus-lane-hint">
+          <span class="out-hint">左 · 我丢出（上抛）</span>
+          <span class="in-hint">右 · 对方砸来（下落）</span>
+        </div>
+        <div class="versus-play" data-side="in">
+          <div class="row board-row">
+            <div class="board versus-board">
+              <button class="cell" type="button" data-cell="0" data-side="in" aria-label="格 1"><i class="shape"></i></button>
+              <button class="cell" type="button" data-cell="1" data-side="in" aria-label="格 2"><i class="shape"></i></button>
+            </div>
+            <button class="tool" type="button" data-act="clear" data-side="in" aria-label="清空">
+              <img src="assets/icon-clear.svg" alt="">
+            </button>
+          </div>
+          <div class="row paint-row versus-palette" id="paletteVersus" data-side="in"></div>
+        </div>
       </section>
       <div id="fx" class="fx-layer"></div>
       <div id="hand" class="hand" hidden></div>

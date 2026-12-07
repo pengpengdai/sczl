@@ -13,8 +13,21 @@ function paintGhost(ghost, id) {
   ghost.querySelector(".shape").className = `shape ${COLORS[id].shape}`;
 }
 
+function sideOf(el) {
+  return el?.closest?.("[data-side]")?.dataset?.side || null;
+}
+
+function activeTray(game) {
+  if (game.mode === "versus") return document.getElementById("versusTray");
+  return document.getElementById("tray");
+}
+
+function paletteFor(game, side) {
+  if (game.mode === "versus") return game.versus?.me?.palette || [];
+  return game.palette;
+}
+
 export function bindInput(game, { unlock }) {
-  const tray = document.getElementById("tray");
   const ghost = document.getElementById("ghost");
   let start = null;
   let drag = null;
@@ -42,10 +55,15 @@ export function bindInput(game, { unlock }) {
     animation.onfinish = hideGhost;
   }
 
-  function slotAt(x, y) {
+  function slotAt(x, y, side) {
+    const tray = activeTray(game);
+    if (!tray) return null;
     let best = null;
     let bestDist = Infinity;
-    for (const el of tray.querySelectorAll("[data-slot]")) {
+    const nodes = side
+      ? tray.querySelectorAll(`[data-side="${side}"][data-slot]`)
+      : tray.querySelectorAll("[data-slot]");
+    for (const el of nodes) {
       const c = center(el);
       const dist = Math.hypot(c.x - x, c.y - y);
       const reach = (el.getBoundingClientRect().width / 2) + MAGNET * 0.5;
@@ -57,42 +75,63 @@ export function bindInput(game, { unlock }) {
     return best;
   }
 
-  tray.addEventListener("pointerdown", (event) => {
+  function onPointerDown(event) {
     unlock();
     if (game.phase !== "playing") return;
+    const tray = activeTray(game);
+    if (!tray || !tray.contains(event.target)) return;
     const slot = event.target.closest("[data-slot]");
     const rainbow = event.target.closest("[data-rainbow]");
     const cell = event.target.closest("[data-cell]");
     const act = event.target.closest("[data-act]");
     const base = { x: event.clientX, y: event.clientY, id: event.pointerId };
-    if (slot) start = { ...base, type: "slot", index: Number(slot.dataset.slot), el: slot };
-    else if (rainbow) start = { ...base, type: "rainbow", el: rainbow };
-    else if (cell) start = { ...base, type: "cell", index: Number(cell.dataset.cell), el: cell };
-    else if (act) start = { ...base, type: "act", act: act.dataset.act, el: act };
-    else return;
+    if (slot) {
+      start = {
+        ...base,
+        type: "slot",
+        index: Number(slot.dataset.slot),
+        el: slot,
+        side: sideOf(slot),
+      };
+    } else if (rainbow) start = { ...base, type: "rainbow", el: rainbow, side: sideOf(rainbow) };
+    else if (cell) {
+      start = {
+        ...base,
+        type: "cell",
+        index: Number(cell.dataset.cell),
+        el: cell,
+        side: sideOf(cell),
+      };
+    } else if (act) {
+      start = { ...base, type: "act", act: act.dataset.act, el: act, side: sideOf(act) };
+    } else return;
     start.el.classList.add("press");
-    try { start.el.setPointerCapture(event.pointerId); } catch { /* synthetic pointers are not active */ }
-  });
+    try { start.el.setPointerCapture(event.pointerId); } catch { /* synthetic pointers */ }
+  }
+
+  document.getElementById("tray")?.addEventListener("pointerdown", onPointerDown);
+  document.getElementById("versusTray")?.addEventListener("pointerdown", onPointerDown);
 
   window.addEventListener("pointermove", (event) => {
     if (!start || start.type !== "slot") return;
     const distance = Math.hypot(event.clientX - start.x, event.clientY - start.y);
     if (!drag && distance > 8) {
       drag = { ...start };
-      paintGhost(ghost, game.palette[drag.index].id);
+      const palette = paletteFor(game, drag.side);
+      paintGhost(ghost, palette[drag.index].id);
       ghost.hidden = false;
       start.el.classList.add("lifted");
     }
     if (!drag) return;
     let x = event.clientX;
     let y = event.clientY - 6;
-    const over = slotAt(event.clientX, event.clientY);
+    const over = slotAt(event.clientX, event.clientY, drag.side);
     if (over && Number(over.dataset.slot) !== drag.index) {
       const index = Number(over.dataset.slot);
       const c = center(over);
       x += (c.x - x) * 0.55;
       y += (c.y - y) * 0.55;
-      game.hover = { kind: "slot", index, ...game.previewMix(drag.index, index) };
+      game.hover = { kind: "slot", index, side: drag.side, ...game.previewMix(drag.index, index, drag.side) };
       ghost.classList.add("magnet");
     } else {
       game.hover = null;
@@ -113,11 +152,11 @@ export function bindInput(game, { unlock }) {
       return;
     }
     if (dragging) {
-      const over = cancelled ? null : slotAt(event.clientX, event.clientY);
+      const over = cancelled ? null : slotAt(event.clientX, event.clientY, dragging.side);
       const index = over ? Number(over.dataset.slot) : -1;
       game.hover = null;
       if (over && index !== dragging.index) {
-        const result = game.mix(dragging.index, index);
+        const result = game.mix(dragging.index, index, dragging.side);
         if (result.ok) {
           flyGhost(center(over), { shrink: true });
           return;
@@ -127,10 +166,10 @@ export function bindInput(game, { unlock }) {
       return;
     }
     if (cancelled) return;
-    if (begun.type === "slot") game.tap(begun.index);
+    if (begun.type === "slot") game.tap(begun.index, begun.side);
     else if (begun.type === "rainbow") game.tapRainbow();
-    else if (begun.type === "cell") game.retrieve(begun.index);
-    else if (begun.type === "act") game.use(begun.act);
+    else if (begun.type === "cell") game.retrieve(begun.index, begun.side);
+    else if (begun.type === "act") game.use(begun.act, begun.side);
   }
 
   window.addEventListener("pointerup", (event) => finish(event, false));
@@ -138,6 +177,16 @@ export function bindInput(game, { unlock }) {
 
   window.addEventListener("keydown", (event) => {
     if (game.phase !== "playing") return;
+    if (game.mode === "versus") {
+      const palette = paletteFor(game, "in");
+      const n = Number(event.key);
+      if (n >= 1 && n <= palette.length) game.tap(n - 1, "in");
+      if (event.key === "Backspace") {
+        const last = game.versus?.me?.board.findLastIndex((cell) => !!cell) ?? -1;
+        if (last >= 0) game.retrieve(last, "in");
+      }
+      return;
+    }
     const n = Number(event.key);
     if (n >= 1 && n <= game.palette.length) game.tap(n - 1);
     if (event.key === "Backspace") {

@@ -1,0 +1,25 @@
+程序鉴别材料生成说明
+生成日期：2026-12-06
+收录文件顺序：
+- js/main.js
+- js/game.js
+- js/levels.js
+- js/shop.js
+- js/ui.js
+- js/render.js
+- js/input.js
+- js/fx.js
+- js/audio.js
+- js/test.js
+- index.html
+- css/tokens.css
+- css/game.css
+总行数：4829
+总页数：97（每页 50 行）
+源码合计 97 页（>60），已生成前30页与后30页。
+
+提交建议：
+1. 将「源代码前30页.txt」与「源代码后30页.txt」（或全部）用 Word/WPS 打开；
+2. 设置字体为宋体或 Courier New，字号小五或五号，页边距适中，确保每页约 50 行；
+3. 页眉可写：色彩坠落网页益智游戏软件 V1.0 源程序；
+4. 导出为 PDF 后上传中国版权保护中心登记系统。

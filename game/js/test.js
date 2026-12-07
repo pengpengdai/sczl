@@ -5,8 +5,10 @@ import {
   crossedDeath,
   getDailyChallenge,
   getLevel,
+  layoutVersus,
   layoutView,
   makeBarSequence,
+  makePairSequence,
   makeRng,
   mixColor,
   pickTarget,
@@ -393,6 +395,45 @@ export function runTests() {
   test("the playfield cells stay larger than the board cells", () => {
     const view = layoutView(363, 620);
     assert(view.cell === 56 && view.barX >= 28);
+  });
+
+  test("versus clear throws outbound rising pair and death ends match", () => {
+    const game = new Game({ rng: makeRng(3) });
+    game.setViewport(375, 600);
+    game.startVersus();
+    assert(game.mode === "versus" && game.phase === "lobby");
+    const lay = layoutVersus(375, 600);
+    assert(lay.out && lay.in && lay.gutter >= 18);
+    assert(makePairSequence(["red", "blue"], null, makeRng(1)).length === 2);
+    game.practiceVersus();
+    game.phase = "playing";
+    const me = game.versus.me;
+    me.bars = [];
+    me.pending = [];
+    me.board = [null, null];
+    game.versus.outbound = [];
+    const colors = ["red", "yellow"];
+    me.bars.push({ id: ++game.uid, colors, y: 100, hold: false, lane: "in" });
+    const red = me.palette.findIndex((slot) => slot.id === "red");
+    const yellow = me.palette.findIndex((slot) => slot.id === "yellow");
+    assert(game.tap(red, "in").ok);
+    const cleared = game.tap(yellow, "in");
+    assert(cleared.ok && cleared.matched);
+    assert(me.bars.length === 0);
+    assert(game.versus.outbound.length >= 1);
+    assert(me.clears === 1);
+    assert(game.use("lightning").ok === false, "no items in versus");
+    me.bars.push({ id: ++game.uid, colors: ["blue", "red"], y: game.layout.in.deathTop, hold: false, lane: "in" });
+    game.step(0.05);
+    assert(game.phase === "dying" || game.phase === "fail");
+    assert(game.versus.winner === "them");
+  });
+
+  test("pair prefix fits length-2 bars", () => {
+    const colors = ["green", "purple"];
+    assert(prefixFits([{ color: "green" }], colors).forward);
+    assert(prefixFits([{ color: "purple" }], colors).mirror);
+    assert(rowMatches([{ color: "purple" }, { color: "green" }], colors).mirror);
   });
 
   return tests.map(({ name, fn }) => {

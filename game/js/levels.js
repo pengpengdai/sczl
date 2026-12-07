@@ -132,8 +132,9 @@ function same(cell, color) {
 
 export function prefixFits(board, colors) {
   const filled = board.filter(Boolean);
+  const last = colors.length - 1;
   const forward = filled.every((cell, index) => same(cell, colors[index]));
-  const mirror = filled.every((cell, index) => same(cell, colors[4 - index]));
+  const mirror = filled.every((cell, index) => same(cell, colors[last - index]));
   return { forward, mirror, any: forward || mirror };
 }
 
@@ -309,6 +310,70 @@ export function layoutView(w, h) {
   const barX = Math.round((w - barW) / 2);
   const deathH = 26;
   return { w, h, cell, gap, barW, barH: cell, barX, deathTop: Math.max(0, h - deathH), deathH };
+}
+
+/**
+ * Versus first-person layout:
+ * left = outbound (rise), right = inbound (fall), with a center gutter.
+ */
+export function layoutVersus(w, h) {
+  const gutter = Math.max(18, Math.round(w * 0.08));
+  const mid = w / 2;
+  const gap = 6;
+  const pad = 12;
+  const deathH = 28;
+  const deathTop = Math.max(0, h - deathH);
+  const halfW = (w - gutter) / 2;
+  let cell = 48;
+  const halfInner = halfW - pad * 2;
+  if (cell * 2 + gap > halfInner) cell = Math.floor((halfInner - gap) / 2);
+  cell = Math.max(36, cell);
+  const barW = cell * 2 + gap;
+  function lane(x0, width) {
+    const barX = Math.round(x0 + pad + (width - pad * 2 - barW) / 2);
+    return {
+      x0,
+      w: width,
+      h,
+      cell,
+      gap,
+      barW,
+      barH: cell,
+      barX,
+      deathTop,
+      deathH,
+    };
+  }
+  const out = lane(0, halfW);
+  const inn = lane(halfW + gutter, halfW);
+  return {
+    w,
+    h,
+    mid,
+    gutter,
+    deathTop,
+    deathH,
+    cell,
+    gap,
+    out,
+    in: inn,
+    // aliases kept for older draw helpers
+    a: out,
+    b: inn,
+  };
+}
+
+/** Build a 2-color attack / rain bar. */
+export function makePairSequence(library, prev, rng) {
+  const pool = library.length ? library : ["red", "yellow", "blue"];
+  for (let attempt = 0; attempt < 24; attempt += 1) {
+    const a = pool[Math.floor(rng() * pool.length)];
+    const b = pool[Math.floor(rng() * pool.length)];
+    const seq = [a, b];
+    if (prev && seq[0] === prev[0] && seq[1] === prev[1] && pool.length > 1) continue;
+    return seq;
+  }
+  return [pool[0], pool[Math.min(1, pool.length - 1)]];
 }
 
 function overlapKinds(seq, prev) {

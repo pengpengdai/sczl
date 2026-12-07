@@ -8,6 +8,7 @@ import {
   getDailyChallenge,
   getLevel,
   isPrimary,
+  layoutVersus,
   layoutView,
   makeBarSequence,
   pickTarget,
@@ -18,6 +19,22 @@ import {
   starCount,
 } from "./levels.js";
 import { DAILY_GIFT, ITEM_KEYS, ITEMS, canAfford, maxUsesPerRound } from "./shop.js";
+import {
+  closeVersusNet,
+  createVersusState,
+  enterVersusPlaying,
+  finishVersusFail,
+  stepVersus,
+  versusClearBoard,
+  versusCreateRoom,
+  versusJoinRoom,
+  versusLibrary,
+  versusMix,
+  versusPractice,
+  versusPreviewMix,
+  versusRetrieve,
+  versusTap,
+} from "./battle.js";
 
 const EVENTS = {
   lucky: { title: "幸运色", sub: "含这个颜色的色带，进度 +2" },
@@ -89,7 +106,11 @@ export class Game {
     if (w < 10 || h < 10) return;
     this.viewW = w;
     this.viewH = h;
-    this.layout = layoutView(w, h);
+    this.layout = this.mode === "versus" ? layoutVersus(w, h) : layoutView(w, h);
+  }
+
+  isVersus() {
+    return this.mode === "versus";
   }
 
   toast(message, seconds = 1.6) {
@@ -112,7 +133,83 @@ export class Game {
     this.beginRun(getDailyChallenge(this.todayKey()));
   }
 
+  startVersus() {
+    closeVersusNet(this);
+    this.mode = "versus";
+    this.versus = createVersusState(this.rng);
+    this.vsResult = null;
+    this.config = {
+      level: 0,
+      title: "邀请对战",
+      sub: "右侧接下砸来的双色条，消掉后从左侧上抛丢给对手",
+      target: 0,
+      speed: this.versus.speed,
+      interval: this.versus.rainInterval,
+      library: versusLibrary(0),
+      items: { rainbow: 0, freeze: 0 },
+      lives: 0,
+      barTime: 5,
+      comboNeed: 0,
+    };
+    this.level = 0;
+    this.phase = "lobby";
+    this.introT = 0;
+    this.countT = 0;
+    this.progress = 0;
+    this.score = 0;
+    this.combo = 0;
+    this.bestCombo = 0;
+    this.elapsed = 0;
+    this.board = [null, null];
+    this.palette = [];
+    this.items = { rainbow: 0, freeze: 0 };
+    this.lives = 0;
+    this.bars = [];
+    this.lock = null;
+    this.banner = null;
+    this.toastMsg = "";
+    this.toastT = 0;
+    this.failReason = "";
+    this.hover = null;
+    this.danger = false;
+    this.mood = "idle";
+    this.cheerT = 0;
+    this.hurtT = 0;
+    this.slowT = 0;
+    this.freezeLeft = 0;
+    this.frenzyLeft = 0;
+    this.slowMoLeft = 0;
+    this.boltFlash = 0;
+    this.events = [];
+    this.skillUsed = Object.fromEntries(ITEM_KEYS.map((key) => [key, 0]));
+    this.joinCodeDraft = "";
+    this.setViewport(this.viewW, this.viewH);
+    this.emit("versus");
+  }
+
+  createVersusRoom() {
+    if (this.mode !== "versus") return { ok: false };
+    return versusCreateRoom(this);
+  }
+
+  joinVersusRoom(code) {
+    if (this.mode !== "versus") return { ok: false };
+    return versusJoinRoom(this, code || this.joinCodeDraft || "");
+  }
+
+  practiceVersus() {
+    if (this.mode !== "versus") return;
+    versusPractice(this);
+  }
+
+  setJoinCodeDraft(value) {
+    this.joinCodeDraft = String(value || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
+  }
+
   beginRun(config) {
+    closeVersusNet(this);
+    this.versus = null;
+    this.vsResult = null;
     this.config = config;
     this.level = config.level;
     this.phase = "intro";
@@ -187,6 +284,10 @@ export class Game {
     if (this.phase === "playing") return;
     this.phase = "playing";
     this.spawnAcc = 0;
+    if (this.mode === "versus") {
+      enterVersusPlaying(this);
+      return;
+    }
     if (this.bars.length === 0) this.spawnBar();
     this.showHint();
   }
@@ -243,8 +344,12 @@ export class Game {
   }
 
   goHome() {
+    closeVersusNet(this);
     this.phase = "home";
     this.mode = "story";
+    this.versus = null;
+    this.vsResult = null;
+    this.joinCodeDraft = "";
     this.levelFocus = null;
     this.banner = null;
     this.toastMsg = "";
@@ -256,6 +361,7 @@ export class Game {
     this.lock = null;
     this.frenzyLeft = 0;
     this.slowMoLeft = 0;
+    this.setViewport(this.viewW, this.viewH);
     this.claimDailySkills();
   }
 
@@ -508,7 +614,8 @@ export class Game {
     return this.board.findIndex((cell) => !cell);
   }
 
-  tap(slotIndex) {
+  tap(slotIndex, sideId = null) {
+    if (this.mode === "versus") return versusTap(this, sideId, slotIndex);
     if (this.phase !== "playing") return this.fail("", true);
     const slot = this.palette[slotIndex];
     if (!slot) return this.fail("", true);
@@ -538,7 +645,8 @@ export class Game {
       this.emit("reject", { slot: slotIndex, cell: index, color: cell.color, rainbow: cell.rainbow });
       return { ok: false, wrong: true, reason: "对不上" };
     }
-    if (index === 4 && this.config.rule === "mirrorOnly" && !(lock.mirror && !lock.forward)) {
+    const last = this.board.length - 1;
+    if (index === last && this.config.rule === "mirrorOnly" && !(lock.mirror && !lock.forward)) {
       this.emit("reject", { slot: slotIndex, cell: index, color: cell.color, rainbow: cell.rainbow });
       return this.fail("今日必须镜像填完");
     }
@@ -551,7 +659,7 @@ export class Game {
       this.tutorialPlaced = true;
       this.toast("顺着亮起的色带填下去，倒着填也算", 2.6);
     }
-    if (index === 4) return this.consumeClear(lock);
+    if (index === last) return this.consumeClear(lock);
     return { ok: true, matched: false };
   }
 
@@ -565,11 +673,12 @@ export class Game {
     if (slot && !slot.primary) slot.count = Math.min(this.mixCap(), slot.count + 1);
   }
 
-  retrieve(index) {
+  retrieve(index, sideId = null) {
+    if (this.mode === "versus") return versusRetrieve(this, this.versus?.me, index);
     if (this.phase !== "playing") return this.fail("", true);
     if (!this.board[index]) return this.fail("", true);
     const cells = [];
-    for (let i = index; i < 5; i += 1) {
+    for (let i = index; i < this.board.length; i += 1) {
       if (!this.board[i]) continue;
       cells.push({ index: i, color: this.board[i].color, rainbow: this.board[i].rainbow, slot: this.board[i].slot });
       this.refundCell(this.board[i]);
@@ -580,7 +689,8 @@ export class Game {
     return { ok: true, count: cells.length };
   }
 
-  clearBoard() {
+  clearBoard(sideId = null) {
+    if (this.mode === "versus") return versusClearBoard(this);
     if (this.phase !== "playing") return this.fail("", true);
     if (!this.board[0]) return this.fail("", true);
     return this.retrieve(0);
@@ -604,7 +714,12 @@ export class Game {
     this.toast("目标色带没了，画板已退回", 1.6);
   }
 
-  previewMix(from, to) {
+  previewMix(from, to, sideId = null) {
+    if (this.mode === "versus") {
+      const me = this.versus?.me;
+      if (!me) return { ok: false };
+      return versusPreviewMix(me, from, to, versusLibrary(this.versus.elapsed));
+    }
     if (from === to) return { ok: false, same: true };
     const left = this.palette[from];
     const right = this.palette[to];
@@ -619,7 +734,8 @@ export class Game {
     return { ...verdict, target };
   }
 
-  mix(from, to) {
+  mix(from, to, sideId = null) {
+    if (this.mode === "versus") return versusMix(this, sideId, from, to);
     if (this.phase !== "playing") return this.fail("", true);
     if (from === to) return this.fail("", true);
     const verdict = this.previewMix(from, to);
@@ -755,7 +871,11 @@ export class Game {
     this.relock();
   }
 
-  use(action) {
+  use(action, sideId = null) {
+    if (this.mode === "versus") {
+      if (action === "clear") return this.clearBoard(sideId);
+      return this.fail("对战模式不可使用道具");
+    }
     if (action === "freeze") return this.useFreeze();
     if (action === "lightning") return this.useLightning();
     if (action === "magnet") return this.useMagnet();
@@ -801,7 +921,8 @@ export class Game {
 
   neededColor(index, lock) {
     const forward = lock.forward || (!lock.mirror);
-    return forward ? lock.bar.colors[index] : lock.bar.colors[4 - index];
+    const last = lock.bar.colors.length - 1;
+    return forward ? lock.bar.colors[index] : lock.bar.colors[last - index];
   }
 
   useMagnet() {
@@ -1036,10 +1157,19 @@ export class Game {
     if (this.phase === "dying") {
       this.tickTimers(frame);
       this.failT -= frame;
-      if (this.failT <= 0) this.phase = "fail";
+      if (this.failT <= 0) {
+        if (this.mode === "versus") finishVersusFail(this);
+        else this.phase = "fail";
+      }
       return;
     }
     if (this.phase !== "playing") return;
+    if (this.mode === "versus") {
+      this.elapsed += sim;
+      stepVersus(this, sim, frame);
+      this.tickTimers(frame);
+      return;
+    }
     this.elapsed += sim;
     if (this.freezeLeft > 0) this.freezeLeft = Math.max(0, this.freezeLeft - sim);
     this.moveBars(sim);

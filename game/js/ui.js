@@ -89,21 +89,24 @@ export function paintShape(node, pigment) {
   else shape.className = `shape ${COLORS[pigment].shape}`;
 }
 
-export function paletteMarkup(game, base = "assets/") {
+export function paletteMarkup(game, base = "assets/", opts = {}) {
+  const palette = opts.palette || game.palette;
+  const side = opts.side || null;
+  const sideAttr = side ? ` data-side="${side}"` : "";
   const parts = [];
   let divided = false;
-  game.palette.forEach((slot, index) => {
+  palette.forEach((slot, index) => {
     if (!slot.primary && !divided) {
       parts.push('<span class="divider"></span>');
       divided = true;
     }
     const recipe = RECIPES[slot.id]?.from || [];
     const dots = recipe.map((id) => `<i style="background:${COLORS[id].hex}"></i>`).join("");
-    parts.push(`<button class="swatch${slot.primary ? "" : " mix"}" type="button" data-slot="${index}" data-pigment="${slot.id}"
+    parts.push(`<button class="swatch${slot.primary ? "" : " mix"}" type="button" data-slot="${index}" data-pigment="${slot.id}"${sideAttr}
       style="--c:${COLORS[slot.id].hex}" aria-label="${COLORS[slot.id].name}">
       <i class="shape ${COLORS[slot.id].shape}"></i><em></em>${slot.primary ? "" : `<span class="recipe">${dots}</span>`}</button>`);
   });
-  if ((game.config?.items.rainbow || 0) > 0) {
+  if (!side && (game.config?.items.rainbow || 0) > 0) {
     parts.push('<span class="divider"></span>');
     parts.push(`<button class="swatch rainbow" type="button" data-rainbow aria-label="万能色"><img src="${base}icon-rainbow.svg" alt=""><em></em></button>`);
   }
@@ -162,6 +165,11 @@ export function overlayMarkup(game, base = "assets/") {
         <span>继续第 ${level} 关</span>
       </button>
       <div class="home-grid">
+        <button class="home-tile" type="button" data-go="versus">
+          <i class="tile-icon versus"><img src="${base}icon-blast.svg" alt=""></i>
+          <b>对战</b>
+          <span>邀请好友</span>
+        </button>
         <button class="home-tile" type="button" data-go="shop">
           <i class="tile-icon shop"><img src="${base}icon-shop.svg" alt=""></i>
           <b>道具店</b>
@@ -213,6 +221,27 @@ export function overlayMarkup(game, base = "assets/") {
       ${flashModal}
     </div>`;
   }
+  if (game.phase === "lobby") {
+    const vs = game.versus || {};
+    const code = vs.roomCode || "";
+    const hint = vs.netHint || "创建房间邀请好友，或输入邀请码加入";
+    const draft = game.joinCodeDraft || "";
+    return `<div class="sheet versus-lobby">
+      <p class="eyebrow">VERSUS</p>
+      <h1>邀请对战</h1>
+      <p class="sub">左上抛出击 · 右接下落 · 无道具 · 先越线者负</p>
+      <p class="tip">${hint}</p>
+      ${code ? `<div class="invite-code" data-code="${code}">${code}</div>
+        <button class="btn btn-text" type="button" data-go="copy-code">复制邀请码</button>` : ""}
+      <button class="btn btn-primary" type="button" data-go="vs-host">创建房间</button>
+      <div class="join-row">
+        <input class="join-input" id="joinCodeInput" type="text" maxlength="6" placeholder="输入邀请码" value="${draft}" autocomplete="off" spellcheck="false">
+        <button class="btn btn-primary" type="button" data-go="vs-join">加入</button>
+      </div>
+      <button class="btn btn-text" type="button" data-go="vs-practice">单人练习</button>
+      <button class="btn btn-text" type="button" data-go="home">返回主页</button>
+    </div>`;
+  }
   if (game.phase === "intro") {
     const daily = game.mode === "daily";
     const need = game.config.comboNeed || 0;
@@ -261,6 +290,22 @@ export function overlayMarkup(game, base = "assets/") {
     </div>`;
   }
   if (game.phase === "fail") {
+    if (game.mode === "versus") {
+      const result = game.vsResult || {};
+      const winner = result.winner === "draw"
+        ? "平局"
+        : result.winner === "me"
+          ? "你赢了"
+          : "你输了";
+      return `<div class="sheet lose">
+        <img class="hero sm" src="${base}${result.winner === "me" ? "mascot-cheer.jpg" : "mascot-fail.jpg"}" alt="">
+        <p class="eyebrow">VERSUS</p>
+        <h1>${winner}</h1>
+        <p class="sub">${result.reason || game.failReason || "色带越线"} · 出击 ${result.sent || 0} / 接下 ${result.clears || 0}</p>
+        <button class="btn btn-primary" type="button" data-go="retry">再来一局</button>
+        <button class="btn btn-text" type="button" data-go="home">返回主页</button>
+      </div>`;
+    }
     const pct = Math.round((game.progress / game.config.target) * 100);
     return `<div class="sheet lose">
       <img class="hero sm" src="${base}mascot-fail.jpg" alt="">
@@ -278,13 +323,18 @@ export function overlayMarkup(game, base = "assets/") {
 export function createUI(game) {
   const app = document.getElementById("app");
   const overlay = document.getElementById("overlay");
+  const tray = document.getElementById("tray");
+  const versusTray = document.getElementById("versusTray");
   const palette = document.getElementById("palette");
-  const cells = [...document.querySelectorAll("[data-cell]")];
+  const paletteVersus = document.getElementById("paletteVersus");
+  const cells = [...document.querySelectorAll("#board [data-cell]")];
+  const cellsVersus = [...document.querySelectorAll("#versusTray [data-cell]")];
   const skillBtns = Object.fromEntries(
-    ITEM_KEYS.map((key) => [key, document.querySelector(`[data-act="${key}"]`)]),
+    ITEM_KEYS.map((key) => [key, document.querySelector(`#skills [data-act="${key}"]`)]),
   );
-  const freezeBtn = document.querySelector('[data-act="freeze"]');
-  const clearBtn = document.querySelector('[data-act="clear"]');
+  const freezeBtn = document.querySelector('#tray [data-act="freeze"]');
+  const clearBtn = document.querySelector('#tray [data-act="clear"]');
+  const clearVersus = document.querySelector('#versusTray [data-act="clear"]');
   const fill = document.getElementById("fill");
   const banner = document.getElementById("banner");
   const toast = document.getElementById("toast");
@@ -298,6 +348,7 @@ export function createUI(game) {
   const hearts = [...document.querySelectorAll("#hearts img")];
   let signature = "";
   let paletteKey = "";
+  let versusPaletteKey = "";
   let roll = 0;
   let rollStart = 0;
 
@@ -311,10 +362,24 @@ export function createUI(game) {
     const action = event.target.closest("[data-go]")?.dataset.go;
     if (!action) return;
     if (action === "play") game.startLevel(game.meta.level || 1);
+    if (action === "versus") game.startVersus();
     if (action === "levels") game.openLevels();
     if (action === "shop") game.openShop();
     if (action === "daily") game.startDaily();
     if (action === "start") game.beginFromIntro();
+    if (action === "vs-host") game.createVersusRoom();
+    if (action === "vs-join") {
+      const input = document.getElementById("joinCodeInput");
+      if (input) game.setJoinCodeDraft(input.value);
+      game.joinVersusRoom();
+    }
+    if (action === "vs-practice") game.practiceVersus();
+    if (action === "copy-code") {
+      const code = game.versus?.roomCode || "";
+      if (code && navigator.clipboard?.writeText) navigator.clipboard.writeText(code).catch(() => {});
+      game.toast?.("邀请码已复制", 1.4);
+      if (game.versus) game.versus.netHint = `邀请码 ${code} 已复制，发给好友吧`;
+    }
     if (action === "resume") game.resume();
     if (action === "home") game.goHome();
     if (action === "close-info") game.clearLevelFocus();
@@ -332,11 +397,16 @@ export function createUI(game) {
       if (n) game.startLevel(n);
     }
     if (action === "retry") {
-      if (game.mode === "daily") game.startDaily();
+      if (game.mode === "versus") game.startVersus();
+      else if (game.mode === "daily") game.startDaily();
       else game.startLevel(game.level);
     }
     if (action === "next") game.startLevel(game.level + 1);
     signature = "";
+  });
+
+  overlay.addEventListener("input", (event) => {
+    if (event.target?.id === "joinCodeInput") game.setJoinCodeDraft(event.target.value);
   });
 
   function buildPalette() {
@@ -346,8 +416,32 @@ export function createUI(game) {
     palette.innerHTML = paletteMarkup(game);
   }
 
+  function syncPaletteRoot(root, sidePalette, sideId) {
+    if (!root) return;
+    const fake = { palette: sidePalette, config: game.config };
+    paintPalette(root, fake);
+    const hover = game.hover?.kind === "slot" && (!sideId || game.hover.side === sideId) ? game.hover : null;
+    root.querySelectorAll("[data-slot]").forEach((button) => {
+      const index = Number(button.dataset.slot);
+      const slot = sidePalette[index];
+      if (!slot) return;
+      button.classList.toggle("magnet", !!(hover && hover.index === index));
+      button.classList.toggle("deny", !!(hover && hover.index === index && !hover.ok && !hover.same));
+      button.classList.toggle("incoming", !!(hover && hover.ok && hover.target === index));
+    });
+  }
+
   function syncPalette() {
     if (!game.config) return;
+    if (game.mode === "versus" && game.versus?.me) {
+      const key = game.versus.me.palette.map((slot) => slot.id).join(",");
+      if (key !== versusPaletteKey) {
+        versusPaletteKey = key;
+        paletteVersus.innerHTML = paletteMarkup(game, "assets/", { palette: game.versus.me.palette, side: "in" });
+      }
+      syncPaletteRoot(paletteVersus, game.versus.me.palette, "in");
+      return;
+    }
     buildPalette();
     paintPalette(palette, game);
     const hover = game.hover?.kind === "slot" ? game.hover : null;
@@ -366,6 +460,15 @@ export function createUI(game) {
   }
 
   function syncCells() {
+    if (game.mode === "versus" && game.versus?.me) {
+      const me = game.versus.me;
+      cellsVersus.forEach((node, index) => {
+        paintCell(node, me.board[index]);
+        node.classList.toggle("next", game.phase === "playing" && index === me.board.findIndex((cell) => !cell));
+      });
+      clearVersus?.classList.toggle("off", !me.board[0]);
+      return;
+    }
     cells.forEach((node, index) => paintCell(node, game.board[index]));
     const next = game.nextCell();
     cells.forEach((node, index) => node.classList.toggle("next", game.phase === "playing" && index === next));
@@ -397,24 +500,38 @@ export function createUI(game) {
   }
 
   function syncHud() {
+    const versus = game.mode === "versus";
     const level = game.level || game.meta.level || 1;
     const target = game.config?.target || 10;
     const done = game.phase === "home" ? 0 : Math.min(game.progress || 0, target);
-    document.getElementById("levelPill").textContent = game.mode === "daily" && game.phase !== "home" ? "每日挑战" : `第 ${level} 关`;
+    document.getElementById("levelPill").textContent = versus && game.phase !== "home"
+      ? (game.versus?.role === "practice" ? "对战练习" : "邀请对战")
+      : game.mode === "daily" && game.phase !== "home"
+        ? "每日挑战"
+        : `第 ${level} 关`;
     const doneNode = document.getElementById("done");
-    if (doneNode.textContent !== String(done)) doneNode.textContent = String(done);
-    document.getElementById("goal").textContent = `/${target}`;
-    const ratio = target ? done / target : 0;
-    fill.style.width = `${ratio * 100}%`;
-    fill.style.background = ratio < 0.5 ? "linear-gradient(90deg,#33d1c2,#5ee6d6)" : ratio < 0.85 ? "linear-gradient(90deg,#ff9a3d,#ffc233)" : "linear-gradient(90deg,#ff3b4e,#ff7a5a)";
-    const lives = game.phase === "home" ? 3 : game.lives;
+    if (versus && game.versus) {
+      const text = `${game.versus.sentClears || 0}:${game.versus.me?.clears || 0}`;
+      if (doneNode.textContent !== text) doneNode.textContent = text;
+      document.getElementById("goal").textContent = " 丢/消";
+      fill.style.width = "100%";
+      fill.style.background = "linear-gradient(90deg,#5b8cff,#ff6b8a)";
+    } else {
+      if (doneNode.textContent !== String(done)) doneNode.textContent = String(done);
+      document.getElementById("goal").textContent = `/${target}`;
+      const ratio = target ? done / target : 0;
+      fill.style.width = `${ratio * 100}%`;
+      fill.style.background = ratio < 0.5 ? "linear-gradient(90deg,#33d1c2,#5ee6d6)" : ratio < 0.85 ? "linear-gradient(90deg,#ff9a3d,#ffc233)" : "linear-gradient(90deg,#ff3b4e,#ff7a5a)";
+    }
+    const lives = versus ? 0 : game.phase === "home" ? 3 : game.lives;
     hearts.forEach((img, index) => {
-      const alive = index < lives;
+      const alive = versus ? false : index < lives;
       const src = alive ? "assets/heart.svg" : "assets/heart-broken.svg";
       if (!img.src.endsWith(src)) img.src = src;
       img.classList.toggle("lost", !alive);
+      img.hidden = versus;
     });
-    document.getElementById("hearts").classList.toggle("last", lives === 1 && game.phase === "playing");
+    document.getElementById("hearts").classList.toggle("last", !versus && lives === 1 && game.phase === "playing");
     const mood = game.phase === "home" ? "idle" : game.mood;
     const src = `assets/avatar-${mood}.jpg`;
     if (!avatar.src.endsWith(src)) avatar.src = src;
@@ -437,10 +554,15 @@ export function createUI(game) {
       game.comboBlocked ? 1 : 0,
       focus,
       count,
+      game.versus?.netStatus || "",
+      game.versus?.roomCode || "",
+      game.versus?.netHint || "",
+      game.joinCodeDraft || "",
+      game.vsResult?.winner || "",
     ].join("|");
     overlay.classList.toggle("bare", game.phase === "countdown");
-    overlay.classList.toggle("dim", game.phase === "fail" || game.phase === "clear" || game.phase === "levels" || game.phase === "shop");
-    const shown = ["home", "levels", "shop", "intro", "countdown", "paused", "clear", "fail"].includes(game.phase);
+    overlay.classList.toggle("dim", game.phase === "fail" || game.phase === "clear" || game.phase === "levels" || game.phase === "shop" || game.phase === "lobby");
+    const shown = ["home", "levels", "shop", "lobby", "intro", "countdown", "paused", "clear", "fail"].includes(game.phase);
     overlay.hidden = !shown;
     if (!shown) {
       signature = next;
@@ -492,12 +614,17 @@ export function createUI(game) {
   }
 
   function sync(now = performance.now()) {
-    app.classList.toggle("is-home", game.phase === "home" || game.phase === "levels" || game.phase === "shop");
+    const versus = game.mode === "versus";
+    const versusPlay = versus && (game.phase === "playing" || game.phase === "paused" || game.phase === "countdown" || game.phase === "dying");
+    app.classList.toggle("is-home", game.phase === "home" || game.phase === "levels" || game.phase === "shop" || game.phase === "lobby");
+    app.classList.toggle("is-versus", versusPlay);
+    tray.hidden = versus;
+    versusTray.hidden = !versusPlay;
     stage.classList.toggle("dying", game.phase === "dying" || game.phase === "fail");
     syncHud();
     syncCells();
     syncPalette();
-    syncTools();
+    if (!versus) syncTools();
     vignette.classList.toggle("on", !!game.danger && (game.phase === "playing" || game.phase === "paused"));
     ice.hidden = !(game.freezeLeft > 0 && game.phase === "playing");
     bolt.hidden = !(game.boltFlash > 0 && (game.phase === "playing" || game.phase === "burst"));
