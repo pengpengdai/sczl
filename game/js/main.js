@@ -5,12 +5,13 @@ import { play, unlock } from "./audio.js";
 import { draw, preloadArt } from "./render.js";
 import { runTests } from "./test.js";
 import { createUI } from "./ui.js";
+import { storageGet, storageSet } from "./platform.js";
 
 const STORE = "colordrop-v2";
 
 function loadMeta() {
   try {
-    const raw = localStorage.getItem(STORE);
+    const raw = storageGet(STORE);
     if (!raw) return null;
     const meta = JSON.parse(raw);
     if (!meta || typeof meta.level !== "number") return null;
@@ -23,7 +24,7 @@ function loadMeta() {
 const params = new URLSearchParams(location.search);
 const game = new Game({
   meta: loadMeta() || undefined,
-  onMeta: (meta) => localStorage.setItem(STORE, JSON.stringify(meta)),
+  onMeta: (meta) => storageSet(STORE, JSON.stringify(meta)),
 });
 const fx = createFx(game, { play });
 window.game = game;

@@ -312,65 +312,6 @@ function drawBars(ctx, game, fx, time) {
   drawBarsOnLayout(ctx, game, fx, time, game.layout, game.bars, game.lock, game.board);
 }
 
-function drawVersus(ctx, game, fx, time) {
-  const layout = game.layout;
-  const { deathTop, w, h, gutter } = layout;
-  const out = layout.out || layout.a;
-  const inn = layout.in || layout.b;
-  const split = out.x0 + out.w;
-
-  ctx.fillStyle = "rgba(91,140,255,.10)";
-  ctx.fillRect(out.x0, 0, out.w, deathTop);
-  ctx.fillStyle = "rgba(255,107,138,.12)";
-  ctx.fillRect(inn.x0, 0, inn.w, deathTop);
-
-  if (gutter > 0) {
-    ctx.fillStyle = "rgba(8,10,18,.35)";
-    ctx.fillRect(split, 0, gutter, deathTop);
-  }
-
-  drawLanes(ctx, { ...out, deathTop });
-  drawLanes(ctx, { ...inn, deathTop });
-
-  ctx.save();
-  ctx.strokeStyle = "rgba(255,255,255,.16)";
-  ctx.lineWidth = 2;
-  ctx.setLineDash([6, 8]);
-  ctx.beginPath();
-  ctx.moveTo(split + gutter / 2, 10);
-  ctx.lineTo(split + gutter / 2, deathTop - 6);
-  ctx.stroke();
-  ctx.restore();
-
-  const me = game.versus.me;
-  drawBarsOnLayout(ctx, game, fx, time, out, game.versus.outbound || [], null, [null, null]);
-  drawBarsOnLayout(ctx, game, fx, time, inn, me.bars, me.lock, me.board);
-
-  // Death zone only under the inbound (right) lane.
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(inn.x0, deathTop, inn.w, h - deathTop);
-  ctx.clip();
-  ctx.fillStyle = "rgba(120,14,30,.55)";
-  ctx.fillRect(inn.x0, deathTop, inn.w, h - deathTop);
-  const pulse = game.danger ? 0.6 + 0.4 * Math.sin(time * 8) : 0.5;
-  const glow = ctx.createLinearGradient(0, deathTop - 22, 0, deathTop);
-  glow.addColorStop(0, "rgba(255,59,78,0)");
-  glow.addColorStop(1, `rgba(255,59,78,${0.28 * pulse + 0.08})`);
-  ctx.fillStyle = glow;
-  ctx.fillRect(inn.x0, deathTop - 22, inn.w, 22);
-  ctx.fillStyle = `rgba(255,120,130,${0.6 + 0.4 * pulse})`;
-  ctx.fillRect(inn.x0, deathTop - 1, inn.w, 2);
-  ctx.restore();
-
-  ctx.fillStyle = "rgba(180,210,255,.7)";
-  ctx.font = '700 11px "PingFang SC", sans-serif';
-  ctx.textAlign = "center";
-  ctx.fillText("我丢出 ↑", out.barX + out.barW / 2, 18);
-  ctx.fillStyle = "rgba(255,180,190,.75)";
-  ctx.fillText("砸过来 ↓", inn.barX + inn.barW / 2, 18);
-}
-
 function drawGhosts(ctx, game, fx) {
   const { barX, barW, cell, gap } = game.layout;
   for (const ghost of fx.state.ghosts) {
@@ -484,16 +425,12 @@ export function draw(ctx, game, fx, time) {
   drawSky(ctx, w, h);
   const shake = fx.state.shake;
   if (shake > 0) ctx.translate((Math.random() - 0.5) * shake * 22, (Math.random() - 0.5) * shake * 16);
-  if (game.phase !== "home" && game.mode === "versus" && game.versus && (layout.out || layout.a)) {
-    drawVersus(ctx, game, fx, time);
-  } else if (game.phase !== "home") {
+  if (game.phase !== "home") {
     drawLanes(ctx, layout);
     drawBars(ctx, game, fx, time);
     drawGhosts(ctx, game, fx);
-    drawDeath(ctx, game, time);
-  } else {
-    drawDeath(ctx, game, time);
   }
+  drawDeath(ctx, game, time);
   drawFxBits(ctx, fx);
   ctx.restore();
 }

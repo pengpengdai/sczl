@@ -1,7 +1,8 @@
 let ctx;
 
 function context() {
-  const Ctor = window.AudioContext || window.webkitAudioContext;
+  const root = typeof globalThis !== "undefined" ? globalThis : window;
+  const Ctor = root.AudioContext || root.webkitAudioContext;
   if (!Ctor) return null;
   if (!ctx) ctx = new Ctor();
   if (ctx.state === "suspended") ctx.resume();

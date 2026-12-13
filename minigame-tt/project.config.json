@@ -1,0 +1,18 @@
+{
+  "description": "色彩坠落 · 抖音小游戏",
+  "packOptions": {
+    "ignore": []
+  },
+  "setting": {
+    "urlCheck": true,
+    "es6": true,
+    "postcss": false,
+    "minified": false,
+    "newFeature": true
+  },
+  "compileType": "game",
+  "appid": "testAppId",
+  "projectname": "color-drop-tt",
+  "condition": {},
+  "douyinProjectType": "microgame"
+}
