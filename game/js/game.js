@@ -1,3 +1,4 @@
+import { makeRescue, pop } from "./rescue.js";
 import {
   COLORS,
   MIX_CAP,
@@ -10,7 +11,7 @@ import {
   isPrimary,
   layoutVersus,
   layoutView,
-  makeBarSequence,
+  makeBarSequence, makeRng,
   pickTarget,
   pickTideColor,
   recipeText,
@@ -128,6 +129,73 @@ export class Game {
     this.beginRun(getLevel(n));
   }
 
+  startRush() {
+    this.mode = "rush";
+    this.beginRun({ ...getLevel(1), target: Infinity, speed: 0, items: { rainbow: 0, freeze: 0 } });
+    this.tutorialDone = this.tutorialPlaced = true;
+    this.introT = Infinity;
+    const day = this.todayKey();
+    this.rush = {
+      day, rng: makeRng(Number(day.replaceAll("-", ""))), remaining: 45,
+      streak: 0, hits: 0, extra: 0, previous: this.meta.rush?.day === day ? this.meta.rush.best : 0,
+    };
+    this.rush.next = this.rushPattern();
+  }
+
+  rushPattern() {
+    const { rng } = this.rush;
+    const colors = makeBarSequence(this.config.library, null, rng);
+    // Distinct endpoints make the first tap a clear choice of direction.
+    if (colors[4] === colors[0]) {
+      colors[4] = this.config.library.find(c => c !== colors[0] && c !== colors[3]);
+    }
+    return { colors, reverse: rng() < 0.5 };
+  }
+
+  rushSpawn() {
+    const bar = { ...this.rush.next, id: ++this.uid, y: Math.round(this.layout.h * 0.44), hold: true };
+    this.bars = [bar];
+    this.rush.next = this.rushPattern();
+    this.emit("spawn", { id: bar.id });
+  }
+
+  rushClear(lock) {
+    const r = this.rush;
+    const mirror = !lock.forward;
+    const hit = mirror === lock.bar.reverse;
+    r.streak = hit ? r.streak + 1 : 0;
+    if (hit) r.hits++;
+    const extend = hit && r.streak % 3 === 0 && r.extra < 12;
+    if (extend) {
+      r.extra += 2;
+      r.remaining += 2;
+    }
+    this.bestCombo = Math.max(this.bestCombo, r.streak);
+    const gained = hit ? 200 : 100;
+    this.score += gained;
+    this.progress++;
+    this.emit("clear", { bar: snapshot(lock.bar), cells: this.board, mirror, gained,
+      steps: 1, combo: r.streak, title: extend ? "+200 分 · +2 秒" : hit ? "双倍 +200" : "+100" });
+    this.board = blankBoard();
+    this.lock = null;
+    this.cheerT = 0.4;
+    this.rushSpawn();
+    return { ok: true, matched: true, mirror };
+  }
+
+  finishRush() {
+    const r = this.rush;
+    const best = Math.max(r.previous, this.score);
+    const reward = score => [1000, 2000, 3000].filter(n => score >= n).length * 30;
+    this.coinGain = reward(best) - reward(r.previous);
+    this.meta.coins += this.coinGain;
+    this.meta.rush = { day: r.day, best };
+    this.meta.rushBest = Math.max(this.meta.rushBest || 0, best);
+    this.phase = "clear";
+    this.emit("won");
+    this.onMeta(this.meta);
+  }
+
   startDaily() {
     this.mode = "daily";
     this.beginRun(getDailyChallenge(this.todayKey()));
@@ -220,6 +288,11 @@ export class Game {
     this.combo = 0;
     this.bestCombo = 0;
     this.lastClearAt = -99;
+    this.rescue = null;
+    this.lastMove = 0;
+    this.comboWindow = 3.5;
+    this.bonus = 0;
+    this.record = false;
     this.elapsed = 0;
     this.board = blankBoard();
     this.palette = config.library.map((id) => ({
@@ -286,6 +359,10 @@ export class Game {
     this.spawnAcc = 0;
     if (this.mode === "versus") {
       enterVersusPlaying(this);
+      return;
+    }
+    if (this.mode === "rush") {
+      if (!this.bars.length) this.rushSpawn();
       return;
     }
     if (this.bars.length === 0) this.spawnBar();
@@ -550,7 +627,7 @@ export class Game {
       }
     }
     const hold = this.mode === "story" && this.level === 1 && !this.tutorialDone;
-    const bar = { id: ++this.uid, colors, y: hold ? 80 : -8, hold };
+    const bar = { id: ++this.uid, colors, y: hold ? 80 : 8, hold };
     this.bars.push(bar);
     this.emit("spawn", { id: bar.id, tide: !!tideColor });
     return bar;
@@ -558,8 +635,13 @@ export class Game {
 
   trySpawn(dt) {
     if (this.mode === "story" && this.level === 1 && !this.tutorialDone) return;
-    if (this.freezeLeft > 0) return;
     if (this.progress >= this.config.target) return;
+    if (!this.bars.length && this.elapsed - this.lastClearAt >= 0.22) {
+      this.spawnAcc = 0;
+      this.spawnBar().y = 12;
+      return;
+    }
+    if (this.freezeLeft > 0) return;
     this.spawnAcc += dt;
     if (this.bars.length >= 3) return;
     if (this.bars.some((bar) => bar.y < this.layout.cell + 100)) return;
@@ -652,6 +734,7 @@ export class Game {
     }
     if (cell.rainbow) this.items.rainbow -= 1;
     else if (slotIndex >= 0 && !this.palette[slotIndex].primary) this.palette[slotIndex].count -= 1;
+    this.lastMove = this.elapsed;
     this.board = trial;
     this.lock = lock;
     this.emit("place", { slot: slotIndex, cell: index, color: cell.color, rainbow: cell.rainbow, bar: lock.bar.id });
@@ -757,9 +840,10 @@ export class Game {
   }
 
   consumeClear(lock) {
+    if (this.mode === "rush") return this.rushClear(lock);
     const bar = lock.bar;
     const mirror = lock.mirror && !lock.forward;
-    if (this.elapsed - this.lastClearAt > 2.5) this.combo = 1;
+    if (this.elapsed - this.lastClearAt > this.comboWindow) this.combo = 1;
     else this.combo += 1;
     this.lastClearAt = this.elapsed;
     if (this.combo > this.bestCombo) this.bestCombo = this.combo;
@@ -810,7 +894,49 @@ export class Game {
       this.phase = "burst";
       this.burstT = 0.9 + this.residual * 0.14;
     }
+    if (this.mode === "story" && !this.rescue && this.phase === "playing" &&
+        this.progress >= 2 && this.config.target - this.progress >= 2) {
+      this.openRescue();
+    }
     return { ok: true, matched: true, mirror, clutch };
+  }
+
+  openRescue(practice = false) {
+    this.rescue = { practice, grid: makeRescue(this.rng), saved: 0, history: [], drops: [], size: 0 };
+    this.phase = "rescue";
+  }
+
+  rescueMove(i) {
+    if (this.phase !== "rescue") return;
+    const r = this.rescue;
+    if (r.history.length >= 4 || r.saved === 2) return;
+    const step = pop(r.grid,i);
+    if (!step) return;
+    r.history.push({ grid: r.grid, saved: r.saved });
+    r.grid = step.grid;
+    r.saved += step.saved;
+    r.drops = step.drops;
+    r.size = step.size;
+    this.emit("rescue-pop", { saved: step.saved, size: step.size });
+  }
+
+  undoRescue() {
+    if (this.phase !== "rescue" || !this.rescue.history.length) return;
+    Object.assign(this.rescue, this.rescue.history.pop(), { drops: [], size: 0 });
+  }
+
+  exitRescue() {
+    if (this.phase !== "rescue") return;
+    if (this.rescue.practice) { this.goHome(); return; }
+    this.phase = "playing";
+    const n = this.rescue.saved;
+    if (n) {
+      this.progress += n;
+      this.score += 200*n;
+      this.toast("救出 " + n + " 颗星 · 进度 +" + n, 1.5);
+      this.afterClearProgress();
+    }
+    if (this.phase === "playing" && !this.bars.length) this.spawnBar();
   }
 
   maybeEvent() {
@@ -872,6 +998,7 @@ export class Game {
   }
 
   use(action, sideId = null) {
+    if (this.mode === "rush" && action !== "clear") return this.fail("闪击赛不使用道具");
     if (this.mode === "versus") {
       if (action === "clear") return this.clearBoard(sideId);
       return this.fail("对战模式不可使用道具");
@@ -1082,6 +1209,13 @@ export class Game {
         };
       }
     } else {
+      const previous = this.meta.best[this.level] || 0;
+      this.record = previous > 0 && this.score > previous;
+      if (this.bestCombo >= 3 && this.meta.comboDay !== this.todayKey()) {
+        this.meta.comboDay = this.todayKey();
+        this.bonus = 60;
+        this.coinGain += this.bonus;
+      }
       this.meta.stars[this.level] = Math.max(this.meta.stars[this.level] || 0, this.stars);
       this.meta.best[this.level] = Math.max(this.meta.best[this.level] || 0, this.score);
       if ((this.meta.level || 1) < this.level + 1) this.meta.level = this.level + 1;
@@ -1168,6 +1302,13 @@ export class Game {
       this.elapsed += sim;
       stepVersus(this, sim, frame);
       this.tickTimers(frame);
+      return;
+    }
+    if (this.mode === "rush") {
+      this.elapsed += frame;
+      this.tickTimers(frame);
+      this.rush.remaining = Math.max(0, this.rush.remaining - frame);
+      if (this.rush.remaining < 0.00001) this.finishRush();
       return;
     }
     this.elapsed += sim;

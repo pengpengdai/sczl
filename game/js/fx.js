@@ -264,6 +264,13 @@ export function createFx(game, audio) {
   }
 
   function onClear(event) {
+    if (game.mode === "rush") {
+      audio.play("match", event.combo);
+      vibrate(event.combo ? 24 : 12);
+      state.titles.push({ text: event.title, x: game.layout.w/2, y: event.bar.y-12,
+        life: .6, max: .6, gold: !!event.combo });
+      return;
+    }
     const bar = event.bar;
     const base = event.mirror ? 0.16 : 0;
     const popAt = base + 0.04 * 4 + 0.22;
@@ -354,6 +361,10 @@ export function createFx(game, audio) {
     if (event.type === "mix") onMix(event);
     if (event.type === "mixfail") audio.play("deny");
     if (event.type === "retrieve") onRetrieve(event);
+    if (event.type === "rescue-pop") {
+      audio.play(event.saved ? "clutch" : "match", event.size);
+      vibrate(event.saved ? [20,30,20] : 12);
+    }
     if (event.type === "clear") onClear(event);
     if (event.type === "chain") onChain(event);
     if (event.type === "hurt") onHurt(event);

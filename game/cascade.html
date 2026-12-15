@@ -1,0 +1,14 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>彩虹连锁 · 色彩坠落</title>
+<link rel="stylesheet" href="cascade.css">
+<main>
+<header><a href="./" aria-label="返回主页">‹</a><div><small>色彩坠落</small><h1>彩虹连锁</h1></div><div class="score"><small id="best"></small><strong id="score"></strong></div></header>
+<section><button id="rotate" aria-label="旋转当前色块"><span>当前</span><span id="pair"></span> ↻ 旋转</button><div class="next">下一对 <span id="next"></span></div></section>
+<div id="board" aria-label="选择落点"></div>
+<div id="note" role="status"></div>
+<footer><button id="undo">↶ 撤回</button><button id="power"></button></footer>
+<p>点一列投放 · 上下左右同色满 4 个消除<br>每次连锁倍率 +1　·　12 手后加入紫色</p>
+</main>
+<dialog><small>本局结束</small><h2 id="result"></h2><p id="summary"></p><button id="retry">再来一局</button><a href="./">返回主页</a></dialog>
+<script type="module" src="js/play-cascade.js"></script></html>

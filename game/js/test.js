@@ -1,3 +1,5 @@
+import { makeRescue, pop, solvable } from "./rescue.js";
+import { overlayMarkup } from "./ui.js";
 import { Game } from "./game.js";
 import {
   MIX_CAP,
@@ -434,6 +436,113 @@ export function runTests() {
     assert(prefixFits([{ color: "green" }], colors).forward);
     assert(prefixFits([{ color: "purple" }], colors).mirror);
     assert(rowMatches([{ color: "purple" }, { color: "green" }], colors).mirror);
+  });
+
+  test("empty field refills within combo window", () => {
+    const g = playing(1);
+    g.spawnBar();
+    tapAll(g, g.bars[0].colors);
+    g.step(0.3);
+    assert(g.bars.length === 1);
+    g.step(2.6);
+    tapAll(g, g.bars[0].colors);
+    assert(g.bestCombo === 2);
+  });
+
+  test("daily story combo bonus pays once", () => {
+    const g = playing(1);
+    g.bestCombo = 3;
+    g.residual = 0;
+    g.finishClear();
+    assert(g.bonus === 60);
+    const first = g.coinGain;
+    g.startLevel(1);
+    g.bestCombo = 3;
+    g.residual = 0;
+    g.finishClear();
+    assert(g.bonus === 0 && first === g.coinGain + 60);
+  });
+
+  function rushGame() {
+    const g = playing(1);
+    g.startRush();
+    g.beginFromIntro();
+    return g;
+  }
+
+  function solveRush(g, hit = true) {
+    const bar = g.bars[0];
+    const colors = bar.colors.slice();
+    if (bar.reverse === hit) colors.reverse();
+    assert(tapAll(g, colors).matched);
+  }
+
+  test("rush preview, direction, reset and time cap", () => {
+    const g = rushGame();
+    const next = g.rush.next.colors;
+    solveRush(g);
+    assert(g.bars[0].colors === next);
+    solveRush(g, false);
+    assert(g.score === 300 && !g.rush.streak);
+    for (let i=0; i<21; i++) solveRush(g);
+    assert(g.rush.extra === 12 && g.rush.remaining === 57);
+  });
+
+  test("rush pause, replay, reward tiers and daily reset", () => {
+    const g = rushGame();
+    const first = g.bars[0].colors.join();
+    const before = g.meta.coins;
+    g.pause();
+    g.step(5);
+    assert(g.rush.remaining === 45);
+    g.resume();
+    for (let i=0; i<5; i++) solveRush(g);
+    g.step(48);
+    assert(g.phase === "clear" && g.meta.coins === before + 30);
+    g.startRush();
+    g.beginFromIntro();
+    assert(first === g.bars[0].colors.join());
+    for (let i=0; i<10; i++) solveRush(g);
+    g.step(60);
+    assert(g.meta.coins === before + 60 && g.meta.level === 1);
+    g.todayKey = () => "2099-01-01";
+    g.startRush();
+    assert(!g.rush.previous && g.meta.rushBest === 2000);
+  });
+
+  test("rescue boards have a four-move solution and rows do not wrap", () => {
+    const rng = makeRng(19);
+    for (let i=0;i<100;i++) assert(solvable(makeRescue(rng),4));
+    const grid = Array(25).fill(null);
+    grid[4] = grid[5] = "blue";
+    assert(pop(grid,4).size === 1);
+  });
+
+  test("story rescue pauses, supports undo and pays only once", () => {
+    const g = playing(1);
+    for (let i=0;i<2;i++) tapAll(g,g.spawnBar().colors);
+    assert(g.phase === "rescue" && overlayMarkup(g).includes("跳过奖励关"));
+    g.step(5);
+    assert(g.elapsed === 0);
+    g.rescue.grid = Array(25).fill("red");
+    g.rescue.grid[1] = g.rescue.grid[3] = "star";
+    g.rescueMove(21);
+    assert(g.rescue.saved === 2);
+    g.undoRescue();
+    assert(!g.rescue.saved && !g.rescue.history.length);
+    g.rescueMove(22);
+    const score = g.score;
+    g.exitRescue();
+    g.exitRescue();
+    assert(g.score === score + 400 && g.progress === 4 && g.phase === "playing");
+  });
+
+  test("practice can start from home without a level", () => {
+    const g = new Game();
+    g.openRescue(true);
+    assert(overlayMarkup(g).includes("换一盘"));
+    g.exitRescue();
+    assert(g.phase === "home");
   });
 
   return tests.map(({ name, fn }) => {

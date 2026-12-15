@@ -146,6 +146,26 @@ export function localRect(el, app) {
 }
 
 export function overlayMarkup(game, base = "assets/") {
+  if (game.phase === "rescue") {
+    const r = game.rescue;
+    const moves = 4-r.history.length;
+    const over = !moves || r.saved === 2;
+    const names = { red:"红", blue:"蓝", yellow:"黄", star:"星星" };
+    const tiles = r.grid.map((id,i) => {
+      if (!id) return "<i></i>";
+      const star = id === "star";
+      return `<button class="gem ${id}" data-gem="${i}" aria-label="${Math.floor(i/5)+1}行${i%5+1}列${names[id]}" ${star || over ? "disabled" : ""} style="--fall:${r.drops[i] || 0}">${star ? '<img src="'+base+'star.svg" alt="">' : {red:"●",yellow:"■",blue:"◆"}[id]}</button>`;
+    }).join("");
+    return `<div class="sheet rescue-card">
+      <p class="eyebrow">${r.practice ? "自由练习　·　四步救援" : "奖励关　·　主线已暂停"}</p>
+      <h1>${r.saved === 2 ? "两颗都救到了！" : over ? "步数用完啦" : "救星星"}</h1>
+      <p class="sub">点掉星星下方的方块，相连同色一起消。<br>${r.practice ? "四步之内，让两颗星落到底。" : "每颗星落到底，主线进度 +1、得分 +200。"}</p>
+      <div class="rescue-info"><b>剩 ${moves} 步</b><span>${r.size ? "消掉 " + r.size + " 块" : "上下左右相连"}</span><b>★ ${r.saved} / 2</b></div>
+      <div class="gem-grid">${tiles}</div>
+      ${r.practice ? '<button class="btn btn-primary" data-go="practice-star">换一盘</button><button class="btn btn-text" data-go="home">返回主页</button>' : `<button class="btn btn-primary" data-go="back-story">${r.saved ? "领取 +" + r.saved + " 进度并继续" : over ? "继续闯关" : "跳过奖励关"}</button>`}
+      <button class="btn btn-text" data-go="undo-star" ${r.history.length ? "" : "disabled"}>↶ 撤销上一步</button>
+    </div>`;
+  }
   if (game.phase === "home") {
     const level = game.meta.level || 1;
     const daily = game.dailyChallenge();
@@ -159,10 +179,15 @@ export function overlayMarkup(game, base = "assets/") {
       <img class="key-art" src="${base}key-art.jpg" alt="">
       <p class="eyebrow">COLOR DROP</p>
       <h1>色彩坠落</h1>
-      <p class="sub">点色 · 调色 · 抢在落地前</p>
-      <button class="btn btn-primary home-play" type="button" data-go="play">
+      <button class="star-link" data-go="practice-star">★ 救星星</button>
+      <button class="star-link" data-go="play">继续第 ${level} 关</button>
+      <button class="btn btn-primary home-play" type="button" data-go="cascade">
         <img src="${base}icon-levels.svg" alt="">
-        <span>继续第 ${level} 关</span>
+        <span>彩虹连锁　▶</span>
+      </button>
+      <button type="button" class="rush-entry" data-go="rush">
+        <img src="${base}icon-lightning.svg" alt=""><b>45 秒闪击</b>
+        <span>${game.meta.rush?.day === game.todayKey() ? "今日 " + game.meta.rush.best + " 分" : "每日挑战 · 90 金币"}</span>
       </button>
       <div class="home-grid">
         <button class="home-tile" type="button" data-go="versus">
@@ -242,6 +267,28 @@ export function overlayMarkup(game, base = "assets/") {
       <button class="btn btn-text" type="button" data-go="home">返回主页</button>
     </div>`;
   }
+  if (game.mode === "rush" && game.phase === "intro") {
+    return `<div class="sheet rush-sheet">
+      <p class="eyebrow">45 秒 · 每日同题</p><h1>闪击赛</h1>
+      <p class="sub">按颜色点满 5 格，顺着倒着都能消。</p>
+      <div class="rush-demo">→ 从左往右　← 从右往左</div>
+      <p class="tip">消一条得 100 分，跟对箭头得 200 分。<br>连续跟对 3 条加 2 秒，最多加 12 秒。</p>
+      <p class="sub">每天达到 1000、2000、3000 分<br>各领一次 30 金币</p>
+      <button class="btn btn-primary" data-go="start">开始闪击</button>
+      <button class="btn btn-text" data-go="home">返回主页</button></div>`;
+  }
+  if (game.mode === "rush" && game.phase === "clear") {
+    const r = game.rush;
+    const next = [1000,2000,3000].find(n => n > game.meta.rush.best);
+    return `<div class="sheet rush-sheet">
+      <p class="eyebrow">${game.score > r.previous ? "今日新纪录" : "闪击结束"}</p>
+      <h1>${game.score} 分</h1>
+      <p class="sub">消除 ${game.progress} 条 · 跟对 ${r.hits} 条 · 加时 ${r.extra} 秒</p>
+      <div class="rush-demo">今日最佳 ${game.meta.rush.best}　历史 ${game.meta.rushBest}</div>
+      <p class="tip">${game.coinGain ? "获得 " + game.coinGain + " 金币<br>" : ""}${next ? "再得 " + (next-game.score) + " 分就能拿下一档奖励" : "今日奖励已全部领取"}</p>
+      <button class="btn btn-primary" data-go="again">再冲一次</button>
+      <button class="btn btn-text" data-go="home">返回主页</button></div>`;
+  }
   if (game.phase === "intro") {
     const daily = game.mode === "daily";
     const need = game.config.comboNeed || 0;
@@ -275,7 +322,7 @@ export function overlayMarkup(game, base = "assets/") {
     return `<div class="sheet win">
       <img class="hero sm" src="${base}mascot-cheer.jpg" alt="">
       <p class="eyebrow">${daily ? "DAILY CLEAR" : "LEVEL CLEAR"}</p>
-      <h1>${daily ? "挑战完成" : "过关"}</h1>
+      <h1>${daily ? "挑战完成" : game.record ? "刷新本关纪录！" : "过关"}</h1>
       <div class="stars">${stars}</div>
       ${comboTip}
       <ul class="stats">
@@ -283,7 +330,7 @@ export function overlayMarkup(game, base = "assets/") {
         <li><span>最高连击</span><b>${game.bestCombo}</b></li>
         <li><span>剩余心</span><b>${"♥".repeat(game.lives)}</b></li>
         <li><span>本关得分</span><b data-score>0</b></li>
-        <li class="reward"><span>奖励</span><b><img src="${base}coin.svg" alt=""> +${game.coinGain}<span class="coins">${coins}</span></b></li>
+        <li class="reward"><span>${game.bonus ? "含每日连击奖 +60" : "奖励"}</span><b><img src="${base}coin.svg" alt=""> +${game.coinGain}<span class="coins">${coins}</span></b></li>
       </ul>
       <button class="btn btn-primary" type="button" data-go="${daily ? "home" : "next"}">${daily ? "返回主页" : "下一关"}</button>
       <button class="btn btn-text" type="button" data-go="home">返回</button>
@@ -311,7 +358,7 @@ export function overlayMarkup(game, base = "assets/") {
       <img class="hero sm" src="${base}mascot-fail.jpg" alt="">
       <p class="eyebrow">GAME OVER</p>
       <h1>${game.failReason || "色带越线"}</h1>
-      <p class="sub">目标 ${game.config.target} 条 · 已消除 ${game.progress} 条</p>
+      <p class="sub">还差 ${Math.max(0, game.config.target - game.progress)} 条 · 最高 ${game.bestCombo} 连击</p>
       <div class="track fat"><i style="width:${pct}%"></i></div>
       <button class="btn btn-primary" type="button" data-go="retry">重新挑战</button>
       <button class="btn btn-text" type="button" data-go="home">返回主页</button>
@@ -353,6 +400,8 @@ export function createUI(game) {
   let rollStart = 0;
 
   overlay.addEventListener("click", (event) => {
+    const gem = event.target.closest("[data-gem]");
+    if (gem) { game.rescueMove(Number(gem.dataset.gem)); return; }
     const levelBtn = event.target.closest("[data-level]");
     if (levelBtn && game.phase === "levels" && !event.target.closest("[data-go]")) {
       game.focusLevel(Number(levelBtn.dataset.level));
@@ -361,6 +410,12 @@ export function createUI(game) {
     }
     const action = event.target.closest("[data-go]")?.dataset.go;
     if (!action) return;
+    if (action === "cascade") location.assign("cascade.html");
+    if (action === "practice-star") { game.openRescue(true); signature = ""; }
+    if (action === "undo-star") game.undoRescue();
+    if (action === "back-story") game.exitRescue();
+    if (action === "rush") game.startRush();
+    if (action === "again") { game.startRush(); game.beginFromIntro(); }
     if (action === "play") game.startLevel(game.meta.level || 1);
     if (action === "versus") game.startVersus();
     if (action === "levels") game.openLevels();
@@ -510,7 +565,14 @@ export function createUI(game) {
         ? "每日挑战"
         : `第 ${level} 关`;
     const doneNode = document.getElementById("done");
-    if (versus && game.versus) {
+    if (game.mode === "rush") {
+      const seconds = game.rush.remaining;
+      document.getElementById("levelPill").textContent = seconds.toFixed(1) + " 秒";
+      doneNode.textContent = game.score;
+      document.getElementById("goal").textContent = " 分";
+      fill.style.width = Math.min(100, seconds / 45 * 100) + "%";
+      fill.style.background = seconds < 10 ? "#ff5966" : "#53ead3";
+    } else if (versus && game.versus) {
       const text = `${game.versus.sentClears || 0}:${game.versus.me?.clears || 0}`;
       if (doneNode.textContent !== text) doneNode.textContent = text;
       document.getElementById("goal").textContent = " 丢/消";
@@ -543,6 +605,7 @@ export function createUI(game) {
     const bag = ITEM_KEYS.map((key) => game.meta[key] || 0).join(",");
     const next = [
       game.phase,
+      game.rescue?.history.length,
       game.mode || "",
       game.level || "",
       game.meta.level,
@@ -562,7 +625,7 @@ export function createUI(game) {
     ].join("|");
     overlay.classList.toggle("bare", game.phase === "countdown");
     overlay.classList.toggle("dim", game.phase === "fail" || game.phase === "clear" || game.phase === "levels" || game.phase === "shop" || game.phase === "lobby");
-    const shown = ["home", "levels", "shop", "lobby", "intro", "countdown", "paused", "clear", "fail"].includes(game.phase);
+    const shown = ["rescue", "home", "levels", "shop", "lobby", "intro", "countdown", "paused", "clear", "fail"].includes(game.phase);
     overlay.hidden = !shown;
     if (!shown) {
       signature = next;
@@ -613,6 +676,40 @@ export function createUI(game) {
     hand.hidden = !show;
   }
 
+  const guide = document.createElement("div");
+  guide.className = "run-guide";
+  stage.append(guide);
+  function syncGuide() {
+    app.classList.toggle("rush-mode", game.mode === "rush");
+    if (game.mode === "rush" && game.phase === "playing") {
+      guide.hidden = false;
+      const r = game.rush;
+      guide.textContent = r.extra >= 12 ? "加时已满 · 跟对箭头得双倍分" :
+        "连续跟对 " + (r.streak % 3) + " / 3　再跟对 " + (3-r.streak%3) + " 条加 2 秒";
+      guide.style.setProperty("--remaining", (r.streak % 3)*100/3 + "%");
+      return;
+    }
+    guide.hidden = game.phase !== "playing" || game.mode !== "story";
+    if (guide.hidden) return;
+    const left = Math.max(0, game.comboWindow - (game.elapsed - game.lastClearAt));
+    const bar = game.lock?.bar || game.nearestBar();
+    let label = game.meta.comboDay === game.todayKey()
+      ? "本局最高 " + game.bestCombo + " 连击"
+      : game.bestCombo >= 3 ? "连击达成 · 通关领取 60 金币" : "每日目标 · 3 连击通关 +60 金币";
+    if (left && game.combo) {
+      label = game.combo + " 连击 · " + left.toFixed(1) + " 秒内再消一条";
+    } else if (bar && game.elapsed - game.lastMove > 5) {
+      const i = game.nextCell();
+      const id = game.lock ? game.neededColor(i, game.lock) : bar.colors[0];
+      const slot = game.palette.find(s => s.id === id);
+      if (slot) label = game.canUseSlot(slot)
+        ? "试试第 " + (i + 1) + " 格填" + COLORS[id].name + "色"
+        : "拖动调色 · " + game.slotRecipe(slot) + " → " + COLORS[id].name;
+    }
+    if (guide.textContent !== label) guide.textContent = label;
+    guide.style.setProperty("--remaining", (100 * left / game.comboWindow).toFixed(1) + "%");
+  }
+
   function sync(now = performance.now()) {
     const versus = game.mode === "versus";
     const versusPlay = versus && (game.phase === "playing" || game.phase === "paused" || game.phase === "countdown" || game.phase === "dying");
@@ -621,6 +718,7 @@ export function createUI(game) {
     tray.hidden = versus;
     versusTray.hidden = !versusPlay;
     stage.classList.toggle("dying", game.phase === "dying" || game.phase === "fail");
+    syncGuide();
     syncHud();
     syncCells();
     syncPalette();

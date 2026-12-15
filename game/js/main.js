@@ -46,10 +46,12 @@ window.addEventListener("keydown", (event) => {
   else if (game.phase === "paused") game.resume();
 });
 
+
 let hiddenAt = 0;
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) hiddenAt = performance.now();
-  else if (game.phase === "playing" && performance.now() - hiddenAt > 3000) game.pause(true);
+  else if (game.mode === "versus" && game.phase === "playing" && performance.now() - hiddenAt > 3000) game.pause(true);
+  if (document.hidden && game.phase === "playing" && game.mode !== "versus") game.pause(true);
 });
 
 function fit() {

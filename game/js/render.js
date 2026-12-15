@@ -309,6 +309,25 @@ function drawBarsOnLayout(ctx, game, fx, time, layout, bars, lock, board) {
 }
 
 function drawBars(ctx, game, fx, time) {
+  if (game.mode === "rush" && game.bars.length) {
+    const bar = game.bars[0];
+    const mid = game.layout.w / 2;
+    const next = game.rush.next;
+    ctx.save();
+    ctx.textAlign = "center";
+    ctx.font = "bold 13px system-ui";
+    ctx.fillStyle = "#c4c3ed";
+    ctx.fillText(next.reverse ? "下一条  ←" : "下一条  →", mid, bar.y * .28);
+    next.colors.forEach((id, i) => drawCell(ctx, mid + (i - 2) * 30 - 12, bar.y * .28 + 10, 24, id));
+    const y = bar.y + game.layout.cell + 22;
+    ctx.fillStyle = bar.reverse ? "#ffcd69" : "#68eed9";
+    roundRect(ctx, mid - 109, y, 218, 40, 20);
+    ctx.fill();
+    ctx.fillStyle = "#211935";
+    ctx.font = "900 17px system-ui";
+    ctx.fillText(bar.reverse ? "←  从右往左  ×2" : "从左往右  ×2  →", mid, y + 26);
+    ctx.restore();
+  }
   drawBarsOnLayout(ctx, game, fx, time, game.layout, game.bars, game.lock, game.board);
 }
 
